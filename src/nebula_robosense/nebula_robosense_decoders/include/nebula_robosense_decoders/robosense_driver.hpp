@@ -23,6 +23,7 @@
 #include "nebula_robosense_decoders/decoders/robosense_scan_decoder.hpp"
 
 #include <memory>
+#include <optional>
 #include <tuple>
 #include <vector>
 
@@ -67,7 +68,8 @@ public:
   /// @param robosense_scan Message
   /// @return tuple of Point cloud and timestamp
   std::tuple<drivers::NebulaPointCloudPtr, double> parse_cloud_packet(
-    const std::vector<uint8_t> & packet);
+    const std::vector<uint8_t> & packet,
+    std::optional<uint64_t> receive_timestamp_ns = std::nullopt);
 };
 
 }  // namespace nebula::drivers

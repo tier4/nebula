@@ -24,6 +24,7 @@
 #include <boost/asio.hpp>
 #include <boost/lexical_cast.hpp>
 
+#include <chrono>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -70,7 +71,7 @@ private:
   std::map<std::string, std::string> current_sensor_info_;
   std::mutex mtx_current_sensor_info_;
 
-  rclcpp::Time current_info_time_;
+  std::optional<std::chrono::steady_clock::time_point> current_info_time_;
   uint16_t diag_span_{1000};
 };
 

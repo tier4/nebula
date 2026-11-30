@@ -41,7 +41,9 @@ rclcpp_components_register_node(
 install(
   TARGETS robosense_ros_wrapper
   EXPORT export_robosense_ros_wrapper
-  LIBRARY DESTINATION lib)
+  LIBRARY DESTINATION lib
+  RUNTIME DESTINATION lib/${PROJECT_NAME})
+install(PROGRAMS scripts/replay_robosense_pcap.py DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY include/${PROJECT_NAME}/ DESTINATION include/${PROJECT_NAME})
 
 install(DIRECTORY config launch schema DESTINATION share/${PROJECT_NAME})
@@ -65,5 +67,15 @@ ament_export_dependencies(
   robosense_msgs
   sensor_msgs
   yaml-cpp)
+
+if(BUILD_TESTING)
+  find_package(ament_cmake_pytest REQUIRED)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_robosense_packet_contracts tests/test_packet_contracts.cpp)
+  target_link_libraries(test_robosense_packet_contracts robosense_ros_wrapper)
+  target_compile_definitions(test_robosense_packet_contracts
+                            PRIVATE TEST_ROBOSENSE_CONFIG_DIR="${CMAKE_CURRENT_SOURCE_DIR}/config")
+  ament_add_pytest_test(test_replay_robosense_pcap tests/test_replay_robosense_pcap.py)
+endif()
 
 ament_package()

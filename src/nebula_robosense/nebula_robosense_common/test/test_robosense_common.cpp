@@ -193,4 +193,17 @@ TEST(RobosenseCommonTest, CalibrationConfigurationReportsFileErrors)
   EXPECT_EQ(configuration.save_file(missing_directory_file.string()), Status::CANNOT_SAVE_FILE);
 }
 
+TEST(RobosenseCommonTest, InvalidCalibrationRowsNeverIndexOutsideChannelTable)
+{
+  for (const auto * row : {"0,1,2", "3,1,2", "-1,1,2", "1;1;2", "1,1", "bad"}) {
+    RobosenseCalibrationConfiguration configuration;
+    configuration.set_channel_size(2);
+    EXPECT_EQ(
+      configuration.load_from_string(std::string("id,elevation,azimuth\n") + row + "\n2,1,2\n"),
+      Status::INVALID_CALIBRATION_FILE);
+    EXPECT_FALSE(configuration.get_correction(0).has_value());
+    EXPECT_FALSE(configuration.get_correction(1).has_value());
+  }
+}
+
 }  // namespace
