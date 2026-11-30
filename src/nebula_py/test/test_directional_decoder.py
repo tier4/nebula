@@ -1,0 +1,497 @@
+# Copyright 2026 TIER IV, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+from copy import deepcopy
+import hashlib
+import importlib.util
+import logging
+import os
+from pathlib import Path
+import struct
+import subprocess
+import sys
+
+from nebula_msgs.msg import NebulaPacket
+from nebula_msgs.msg import NebulaPackets
+import numpy as np
+import pytest
+import rclpy
+from rclpy.serialization import deserialize_message
+from rclpy.serialization import serialize_message
+from sensor_msgs.msg import PointCloud2
+from sensor_msgs.msg import PointField
+
+from nebula_py import DecodeError
+from nebula_py import DecodeResult
+from nebula_py import RobosenseDecoder
+from nebula_py import SeyondDecoder
+
+_fixtures_path = next(Path(os.environ["NEBULA_PY_TEST_BINDIR"]).glob("_directional_fixtures*.so"))
+_spec = importlib.util.spec_from_file_location("_directional_fixtures", _fixtures_path)
+_fixtures = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_fixtures)
+
+MODELS = ["E1", "EM4", "EMX", "FalconK", "RobinW", "RobinE1X", "HummingbirdD1"]
+
+
+@pytest.mark.parametrize("native_worker", [False, True])
+def test_native_logger_acquires_gil(native_worker):
+    records = []
+
+    class RecordingHandler(logging.Handler):
+        def emit(self, record):
+            records.append((record.name, record.levelno, record.getMessage()))
+
+    handler = RecordingHandler()
+    loggers = [logging.getLogger(name) for name in ("nebula.test", "nebula.test.child")]
+    previous = [(logger.level, logger.propagate, logger.disabled) for logger in loggers]
+    for logger in loggers:
+        logger.addHandler(handler)
+        logger.setLevel(logging.DEBUG)
+        logger.propagate = False
+        logger.disabled = False
+    try:
+        _fixtures.log_without_gil(native_worker)
+    finally:
+        for logger, (level, propagate, disabled) in zip(loggers, previous):
+            logger.removeHandler(handler)
+            logger.setLevel(level)
+            logger.propagate = propagate
+            logger.disabled = disabled
+        handler.close()
+    assert records == [
+        ("nebula.test", logging.DEBUG, "debug from native code"),
+        ("nebula.test", logging.INFO, "info from native code"),
+        ("nebula.test", logging.WARNING, "warning from native code"),
+        ("nebula.test", logging.ERROR, "error from native code"),
+        ("nebula.test.child", logging.INFO, "child from native code"),
+    ]
+
+
+def test_cloud_conversion_failure_requires_reset_before_retry():
+    decoder = SeyondDecoder(
+        {
+            "sensor_model": "FalconK",
+            "frame_id": "lidar",
+            "return_mode": "Single",
+            "use_sensor_time": True,
+        }
+    )
+    valid = NebulaPacket(data=_fixtures.packets("FalconK")[0])
+    valid.stamp.sec = 200
+    invalid = NebulaPacket(data=_fixtures.falcon_out_of_range()[0])
+    invalid.stamp.sec = 201
+    with pytest.raises(ValueError, match="Cloud timestamp exceeds"):
+        decoder.decode(NebulaPackets(packets=[valid, invalid]))
+    with pytest.raises(ValueError, match="backwards"):
+        decoder.decode(valid)
+    decoder.reset()
+    assert len(decoder.decode(valid)) == 1
+
+
+@pytest.fixture(params=MODELS)
+def case(request, tmp_path):
+    model = request.param
+    parameters = {
+        "sensor_model": model,
+        "frame_id": "offline_lidar",
+        "return_mode": "Strongest" if model in MODELS[:3] else "Single",
+        "use_sensor_time": True,
+    }
+    if model == "HummingbirdD1":
+        table = tmp_path / "synthetic_angle_table.bin"
+        table.write_bytes(bytes(10 + 192 * 256 * 4))
+        parameters["calibration_file"] = str(table)
+
+    def create():
+        if model in MODELS[:3]:
+            return RobosenseDecoder(parameters, allow_nominal_calibration=True)
+        return SeyondDecoder(parameters)
+
+    packets = []
+    for index, payload in enumerate(_fixtures.packets(model)):
+        packet = NebulaPacket(data=payload)
+        packet.stamp.sec = 200 + index
+        packets.append(packet)
+    return model, parameters, create, packets
+
+
+def cloud_metadata(cloud):
+    return (
+        cloud.header,
+        cloud.height,
+        cloud.width,
+        tuple((field.name, field.offset, field.datatype, field.count) for field in cloud.fields),
+        cloud.is_bigendian,
+        cloud.point_step,
+        cloud.row_step,
+        cloud.is_dense,
+    )
+
+
+def assert_clouds_equal(actual, expected):
+    """Compare every message field and payload byte, not unspecified CDR alignment bytes."""
+    actual, expected = list(actual), list(expected)
+    assert len(actual) == len(expected), "cloud count"
+    for index, (left, right) in enumerate(zip(actual, expected)):
+        assert cloud_metadata(left.pointcloud) == cloud_metadata(
+            right.pointcloud
+        ), f"cloud {index} metadata"
+        left_data, right_data = bytes(left.pointcloud.data), bytes(right.pointcloud.data)
+        assert len(left_data) == len(right_data), f"cloud {index} data length"
+        if left_data != right_data:
+            offset = next(i for i, (a, b) in enumerate(zip(left_data, right_data)) if a != b)
+            raise AssertionError(
+                f"cloud {index} data byte {offset}: {left_data[offset]} != {right_data[offset]}"
+            )
+
+
+def test_cloud_comparison_ignores_only_cdr_alignment_padding():
+    cloud = PointCloud2()
+    cloud.header.frame_id = "x"
+    cloud.height = 1
+    cloud.width = 1
+    cloud.point_step = 4
+    cloud.row_step = 4
+    cloud.data = b"\x01\x02\x03\x04"
+    encoded = bytearray(serialize_message(cloud))
+    # CDR encapsulation (4), Time (8), string length (4), and "x\0" (2).
+    # Height starts at offset 20; offsets 18/19 are alignment, not message fields.
+    encoded[18] ^= 0xFF
+    encoded[19] ^= 0xFF
+    restored = deserialize_message(bytes(encoded), PointCloud2)
+    assert_clouds_equal([DecodeResult(cloud, None)], [DecodeResult(restored, None)])
+
+
+@pytest.mark.parametrize("difference", ["header", "fields", "data"])
+def test_cloud_comparison_detects_differences_with_bounded_diagnostics(difference):
+    original = PointCloud2()
+    original.data = bytes(100000)
+    changed = deepcopy(original)
+    if difference == "header":
+        changed.header.frame_id = "different"
+    elif difference == "fields":
+        changed.fields = [PointField(name="x", offset=0, datatype=PointField.FLOAT32, count=1)]
+    else:
+        changed.data[50000] = 1
+    with pytest.raises(AssertionError) as error:
+        assert_clouds_equal([DecodeResult(original, None)], [DecodeResult(changed, None)])
+    assert len(str(error.value)) < 1024
+    if difference == "data":
+        assert "data byte 50000" in str(error.value)
+
+
+def test_batching_serialization_and_reset_are_equivalent(case):
+    model, _, create, packets = case
+    assert not rclpy.ok()
+    reference = create().decode(NebulaPackets(packets=packets))
+    assert len(reference) == (1 if model in MODELS[:3] else 3)
+    assert not reference.errors
+    for result in reference:
+        assert result.pointcloud.width * result.pointcloud.height > 0
+        assert result.pointcloud.header.frame_id == "offline_lidar"
+        assert result.lost_packets is None
+        assert result.keep_mask is None
+
+    decoder = create()
+    individual = [result for packet in packets for result in decoder.decode(packet)]
+    assert_clouds_equal(individual, reference)
+    with pytest.raises(ValueError, match="backwards"):
+        decoder.decode(NebulaPackets(packets=packets))
+    decoder.reset()
+    serialized = decoder.decode(serialize_message(NebulaPackets(packets=packets)), NebulaPackets)
+    assert_clouds_equal(serialized, reference)
+    assert not rclpy.ok()
+
+
+def test_rejected_batch_does_not_change_state(case):
+    _, _, create, packets = case
+    decoder = create()
+    with pytest.raises(ValueError, match="backwards"):
+        decoder.decode(NebulaPackets(packets=[packets[1], packets[0]]))
+    for sec, nanosec in [(-1, 0), (200, 1000000000)]:
+        invalid = NebulaPacket(data=packets[0].data)
+        invalid.stamp.sec = sec
+        invalid.stamp.nanosec = nanosec
+        with pytest.raises(ValueError):
+            decoder.decode(NebulaPackets(packets=[packets[0], invalid]))
+    assert_clouds_equal(
+        decoder.decode(NebulaPackets(packets=packets)),
+        create().decode(NebulaPackets(packets=packets)),
+    )
+
+
+def test_errors_are_counted_and_bad_calls_do_not_decode(case):
+    _, _, create, packets = case
+    decoder = create()
+    with pytest.raises(TypeError):
+        decoder.decode(b"")
+    with pytest.raises(ValueError):
+        decoder.decode(b"", "nebula_msgs/msg/NebulaPacket")
+    with pytest.raises(TypeError):
+        decoder.decode(packets[0], NebulaPacket)
+    bad = NebulaPacket(data=b"bad packet")
+    bad.stamp.sec = 1
+    result = decoder.decode(bad)
+    assert result.errors == {DecodeError.PACKET_PARSE_FAILED: 1}
+    assert not result.results
+    assert_clouds_equal(
+        decoder.decode(NebulaPackets(packets=packets)),
+        create().decode(NebulaPackets(packets=packets)),
+    )
+
+
+def test_configuration_errors_and_calibration_policy(case):
+    model, parameters, create, _ = case
+    invalid = dict(parameters, frame_id="")
+    with pytest.raises(ValueError):
+        if model in MODELS[:3]:
+            RobosenseDecoder(invalid, allow_nominal_calibration=True)
+        else:
+            SeyondDecoder(invalid)
+    if model in ("EM4", "EMX"):
+        with pytest.raises(ValueError, match="calibration"):
+            RobosenseDecoder(parameters)
+    assert create() is not None
+
+
+def test_hummingbird_rejects_truncated_calibration(tmp_path):
+    table = tmp_path / "truncated.bin"
+    table.write_bytes(bytes(20))
+    with pytest.raises(ValueError, match="dimensions"):
+        SeyondDecoder(
+            {
+                "sensor_model": "HummingbirdD1",
+                "frame_id": "lidar",
+                "return_mode": "Single",
+                "calibration_file": str(table),
+            }
+        )
+
+
+@pytest.mark.parametrize(
+    "model,fixture_var,calibration_var",
+    [
+        ("EMX", "NEBULA_PY_EMX_FIXTURE", None),
+        ("RobinW", "NEBULA_PY_ROBIN_W_FIXTURE", "NEBULA_PY_ROBIN_W_CALIBRATION"),
+        ("RobinE1X", "NEBULA_PY_ROBIN_E1X_FIXTURE", "NEBULA_PY_ROBIN_E1X_CALIBRATION"),
+        ("FalconK", "NEBULA_PY_FALCON_K_FIXTURE", None),
+        (
+            "HummingbirdD1",
+            "NEBULA_PY_HUMMINGBIRD_D1_FIXTURE",
+            "NEBULA_PY_HUMMINGBIRD_D1_CALIBRATION",
+        ),
+    ],
+)
+def test_recordings_are_finite_and_batch_invariant(model, fixture_var, calibration_var):
+    path = os.environ.get(fixture_var)
+    calibration = os.environ.get(calibration_var) if calibration_var else None
+    if not path or (calibration_var and not calibration):
+        pytest.skip("Optional local capture/calibration not supplied")
+    data = []
+    info = []
+    with open(path, "rb") as stream:
+        while header := stream.read(4):
+            assert len(header) == 4
+            port, length = struct.unpack("<HH", header)
+            payload = stream.read(length)
+            assert len(payload) == length
+            if model == "EMX" and port != 6699:
+                info.append(payload)
+            else:
+                packet = NebulaPacket(data=payload)
+                packet.stamp.sec = 200 + len(data)
+                data.append(packet)
+    parameters = {
+        "sensor_model": model,
+        "frame_id": "lidar",
+        "use_sensor_time": True,
+        "return_mode": "Strongest" if model == "EMX" else "Single",
+    }
+    if model == "EMX":
+        decoder = RobosenseDecoder(
+            parameters, calibration_packets=info, allow_nominal_calibration=True
+        )
+    else:
+        if calibration:
+            parameters["calibration_file"] = calibration
+        decoder = SeyondDecoder(parameters)
+
+    def replay(batch_size):
+        digests = []
+        points = 0
+        for start in range(0, len(data), batch_size):
+            result = decoder.decode(
+                serialize_message(NebulaPackets(packets=data[start : start + batch_size])),
+                "nebula_msgs/msg/NebulaPackets",
+            )
+            for scan in result:
+                cloud = scan.pointcloud
+                count = cloud.width * cloud.height
+                assert count > 0
+                fields = {field.name: field.offset for field in cloud.fields}
+                dtype = np.dtype(
+                    {
+                        "names": ["x", "y", "z"],
+                        "formats": ["<f4"] * 3,
+                        "offsets": [fields[name] for name in ("x", "y", "z")],
+                        "itemsize": cloud.point_step,
+                    }
+                )
+                xyz = np.ndarray((count,), dtype=dtype, buffer=cloud.data)
+                assert all(np.isfinite(xyz[name]).all() for name in ("x", "y", "z"))
+                assert scan.lost_packets is None
+                digests.append((cloud_metadata(cloud), hashlib.sha256(bytes(cloud.data)).digest()))
+                points += count
+        return digests, points
+
+    reference = replay(1)
+    assert reference[0] and reference[1] > 1000
+    decoder.reset()
+    assert replay(127) == reference
+    assert not rclpy.ok()
+
+
+def test_import_and_decoding_do_not_initialize_ros():
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import rclpy; from nebula_py import RobosenseDecoder; "
+            "d = RobosenseDecoder(dict(sensor_model='E1', frame_id='lidar', return_mode='Strongest')); "
+            "assert not rclpy.ok(); d.reset(); assert not rclpy.ok()",
+        ],
+        check=True,
+    )
+
+
+@pytest.mark.parametrize("synchronized", [False, True])
+def test_robosense_selects_clock_from_bootstrap_info(synchronized):
+    parameters = {"sensor_model": "E1", "frame_id": "lidar", "return_mode": "Strongest"}
+    info = [_fixtures.e1_info(synchronized)]
+    packets = []
+    for index, payload in enumerate(_fixtures.packets("E1")):
+        packet = NebulaPacket(data=payload)
+        packet.stamp.sec = 200
+        packet.stamp.nanosec = index * 100000
+        packets.append(packet)
+    result = RobosenseDecoder(parameters, calibration_packets=info).decode(
+        NebulaPackets(packets=packets)
+    )
+    assert result.results[0].pointcloud.header.stamp.sec == (100 if synchronized else 200)
+    parameters["use_sensor_time"] = not synchronized
+    result = RobosenseDecoder(parameters, calibration_packets=info).decode(
+        NebulaPackets(packets=packets)
+    )
+    assert result.results[0].pointcloud.header.stamp.sec == (200 if synchronized else 100)
+
+
+def construct(model, parameters):
+    if model in MODELS[:3]:
+        return RobosenseDecoder(parameters, allow_nominal_calibration=True)
+    return SeyondDecoder(parameters)
+
+
+@pytest.mark.parametrize("key", ["sensor_model", "frame_id", "return_mode"])
+def test_each_required_parameter(case, key):
+    model, parameters, _, _ = case
+    invalid = parameters.copy()
+    del invalid[key]
+    with pytest.raises(ValueError, match=f"Missing parameter: {key}"):
+        construct(model, invalid)
+
+
+@pytest.mark.parametrize(
+    "option,value",
+    [
+        ("point_filters", [{"type": "range"}]),
+        ("min_range", 0),
+        ("max_range", 100),
+        ("cloud_min_angle", 0),
+        ("cloud_max_angle", 360),
+        ("fov", {}),
+        ("use_sensor_time", "true"),
+        ("use_sensor_time", 1),
+        ("sensor_model", "unsupported"),
+        ("frame_id", 42),
+        ("return_mode", "unsupported"),
+    ],
+)
+def test_unsupported_options_and_invalid_types(case, option, value):
+    model, parameters, _, _ = case
+    invalid = parameters | {option: value}
+    with pytest.raises(ValueError):
+        construct(model, invalid)
+
+
+@pytest.mark.parametrize("value", [None, 0, "true"])
+def test_nominal_calibration_flag_requires_bool(value):
+    with pytest.raises(TypeError, match="bool"):
+        RobosenseDecoder({}, allow_nominal_calibration=value)
+
+
+@pytest.mark.parametrize("value", [None, 42, []])
+def test_calibration_path_requires_string(value):
+    with pytest.raises(ValueError, match="string"):
+        SeyondDecoder(
+            {
+                "sensor_model": "RobinW",
+                "frame_id": "lidar",
+                "return_mode": "Single",
+                "calibration_file": value,
+            }
+        )
+
+
+def test_missing_calibration_file():
+    with pytest.raises(ValueError, match="calibration"):
+        SeyondDecoder(
+            {
+                "sensor_model": "RobinW",
+                "frame_id": "lidar",
+                "return_mode": "Single",
+                "calibration_file": "/no/such/calibration/file",
+            }
+        )
+
+
+@pytest.mark.parametrize("value", [None, 1, [], object()])
+def test_decode_rejects_non_messages_without_state_changes(case, value):
+    _, _, create, packets = case
+    decoder = create()
+    with pytest.raises(TypeError):
+        decoder.decode(value)
+    assert_clouds_equal(
+        decoder.decode(NebulaPackets(packets=packets)),
+        create().decode(NebulaPackets(packets=packets)),
+    )
+
+
+def test_cdr_single_packets_empty_batches_and_error_aggregation(case):
+    _, _, create, packets = case
+    decoder = create()
+    empty = decoder.decode(NebulaPackets())
+    assert not empty.results and not empty.errors
+    reference = create().decode(NebulaPackets(packets=packets))
+    actual = [
+        scan
+        for packet in packets
+        for scan in decoder.decode(serialize_message(packet), "nebula_msgs/msg/NebulaPacket")
+    ]
+    assert_clouds_equal(actual, reference)
+    decoder.reset()
+    bad = NebulaPacket(data=b"invalid packet")
+    bad.stamp.sec = 1
+    errors = decoder.decode(NebulaPackets(packets=[bad, bad])).errors
+    assert errors == {DecodeError.PACKET_PARSE_FAILED: 2}
+    with pytest.raises(TypeError):
+        errors[DecodeError.PACKET_PARSE_FAILED] = 0
+    decoder.reset()
+    assert_clouds_equal(decoder.decode(NebulaPackets(packets=packets)), reference)
+
+
+@pytest.mark.parametrize("message_type", [None, "sensor_msgs/msg/PointCloud2", [], PointCloud2])
+def test_cdr_requires_known_type(case, message_type):
+    _, _, create, packets = case
+    with pytest.raises(TypeError):
+        create().decode(serialize_message(packets[0]), message_type)

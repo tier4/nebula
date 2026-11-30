@@ -15,6 +15,8 @@
 // Python bindings for the Hesai decoder. Messages cross the boundary as CDR bytes, as stored in
 // rosbags. All decoding logic stays in the decoder.
 
+#include "binding_utils.hpp"
+
 #include <builtin_interfaces/msg/time.hpp>
 #include <nebula_core_common/loggers/logger.hpp>
 #include <nebula_core_common/nebula_status.hpp>
@@ -26,10 +28,7 @@
 #include <nebula_hesai_decoders/hesai_decoder_settings.hpp>
 #include <nebula_hesai_decoders/hesai_driver.hpp>
 #include <nebula_hesai_decoders/point_filters.hpp>
-#include <rclcpp/serialization.hpp>
-#include <rclcpp/serialized_message.hpp>
 #include <rclcpp/time.hpp>
-#include <rosidl_runtime_cpp/traits.hpp>
 
 #include <nebula_msgs/msg/nebula_packet.hpp>
 #include <nebula_msgs/msg/nebula_packets.hpp>
@@ -42,13 +41,11 @@
 
 #include <chrono>
 #include <cstdint>
-#include <cstring>
 #include <map>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -59,42 +56,10 @@ namespace
 using nebula::drivers::HesaiCalibrationConfigurationBase;
 using nebula::drivers::HesaiDriver;
 using nebula::drivers::HesaiSensorConfiguration;
+using nebula::python::deserialize;
+using nebula::python::PythonLogger;
+using nebula::python::serialize;
 using nebula_msgs::msg::NebulaPacket;
-
-/// @throws std::invalid_argument (ValueError in Python) if `data` is not a valid serialized MsgT
-template <typename MsgT>
-MsgT deserialize(const py::bytes & data)
-{
-  const std::string error_prefix =
-    std::string("Could not deserialize ") + rosidl_generator_traits::name<MsgT>() + ": ";
-
-  const std::string_view buffer = data;
-  if (buffer.empty()) {
-    throw std::invalid_argument(error_prefix + "the serialized message is empty");
-  }
-
-  rclcpp::SerializedMessage serialized(buffer.size());
-  auto & rcl_msg = serialized.get_rcl_serialized_message();
-  std::memcpy(rcl_msg.buffer, buffer.data(), buffer.size());
-  rcl_msg.buffer_length = buffer.size();
-
-  MsgT msg;
-  try {
-    rclcpp::Serialization<MsgT>().deserialize_message(&serialized, &msg);
-  } catch (const std::runtime_error & e) {
-    throw std::invalid_argument(error_prefix + e.what());
-  }
-  return msg;
-}
-
-template <typename MsgT>
-py::bytes serialize(const MsgT & msg)
-{
-  rclcpp::SerializedMessage serialized;
-  rclcpp::Serialization<MsgT>().serialize_message(&msg, &serialized);
-  const auto & rcl_msg = serialized.get_rcl_serialized_message();
-  return py::bytes(reinterpret_cast<const char *>(rcl_msg.buffer), rcl_msg.buffer_length);
-}
 
 std::chrono::nanoseconds to_nanoseconds(const builtin_interfaces::msg::Time & stamp)
 {
@@ -107,31 +72,6 @@ builtin_interfaces::msg::Time to_stamp(double timestamp_s)
     std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>(timestamp_s))
       .count());
 }
-
-/// Forwards to Python's `logging`. Only used while the GIL is held, i.e. from within calls from
-/// Python.
-class PythonLogger final : public nebula::drivers::loggers::Logger
-{
-public:
-  explicit PythonLogger(std::string name)
-  : name_(std::move(name)), logger_(py::module_::import("logging").attr("getLogger")(name_))
-  {
-  }
-
-  void debug(const std::string & message) override { logger_.attr("debug")(message); }
-  void info(const std::string & message) override { logger_.attr("info")(message); }
-  void warn(const std::string & message) override { logger_.attr("warning")(message); }
-  void error(const std::string & message) override { logger_.attr("error")(message); }
-
-  std::shared_ptr<Logger> child(const std::string & name) override
-  {
-    return std::make_shared<PythonLogger>(name_ + "." + name);
-  }
-
-private:
-  std::string name_;
-  py::object logger_;
-};
 
 std::shared_ptr<const HesaiCalibrationConfigurationBase> load_calibration(
   nebula::drivers::SensorModel sensor_model, const std::string & path)

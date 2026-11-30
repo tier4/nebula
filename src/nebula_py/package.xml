@@ -19,6 +19,8 @@
   <depend>nebula_hesai_common</depend>
   <depend>nebula_hesai_decoders</depend>
   <depend>nebula_msgs</depend>
+  <depend>nebula_robosense_decoders</depend>
+  <depend>nebula_seyond_decoders</depend>
   <depend>pandar_msgs</depend>
   <depend>pybind11_vendor</depend>
   <depend>python3-dev</depend>
@@ -33,6 +35,7 @@
   <test_depend>ament_cmake_pytest</test_depend>
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>nebula_hesai</test_depend>
+  <test_depend>python3-numpy</test_depend>
   <test_depend>python3-pytest</test_depend>
   <test_depend>rosbag2_py</test_depend>
   <test_depend>rosbag2_storage_default_plugins</test_depend>

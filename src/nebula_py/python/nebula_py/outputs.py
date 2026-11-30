@@ -36,7 +36,7 @@ class DecodeResult:
 
     Attributes:
         pointcloud: The scan, as the ROS 2 node publishes it. Its header stamp is the time of the
-            scan according to the sensor.
+            scan according to the decoder's selected timestamp source.
         lost_packets: The number of packets lost since the previous scan (for the first scan:
             since the decoder was created or reset). A loss is noticed when the packet after it
             arrives, so a loss across the end of a scan counts towards the scan that ends. ``None``

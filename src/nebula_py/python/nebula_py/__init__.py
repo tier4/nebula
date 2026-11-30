@@ -15,6 +15,8 @@
 """Decode recorded sensor data with Nebula, without a ROS 2 node."""
 
 from .config import load_parameters
+from .directional import RobosenseDecoder
+from .directional import SeyondDecoder
 from .hesai import DecodeError
 from .hesai import HesaiDecoder
 from .outputs import DecodeResult
@@ -25,5 +27,7 @@ __all__ = [
     "DecodeResult",
     "Decoded",
     "HesaiDecoder",
+    "RobosenseDecoder",
+    "SeyondDecoder",
     "load_parameters",
 ]
