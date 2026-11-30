@@ -17,6 +17,7 @@
 #include <nebula_seyond_decoders/robin_e2x_nps_adjustment.hpp>
 #include <nebula_seyond_decoders/robin_w_nps_adjustment.hpp>
 #include <nebula_seyond_decoders/seyond_decoder.hpp>
+#include <nebula_seyond_decoders/seyond_decoder_settings.hpp>
 
 #include <algorithm>
 #include <array>
@@ -345,6 +346,10 @@ SeyondDecoder::SeyondDecoder(
   const SeyondCalibrationData & calibration)
 : config_(config), calibration_(calibration), pointcloud_callback_(pointcloud_cb)
 {
+  const auto validation = validate_decoder_settings(config_);
+  if (!validation.has_value()) throw std::invalid_argument(validation.error());
+  if (!pointcloud_callback_)
+    throw std::invalid_argument("Seyond decoder requires an output callback");
   current_scan_cloud_ = std::make_shared<NebulaPointCloud>();
   current_scan_frame_idx_ = 0;
   current_scan_start_timestamp_ns_ = 0;

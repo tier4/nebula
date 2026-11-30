@@ -18,6 +18,7 @@
 #include "nebula_core_common/nebula_common.hpp"
 #include "nebula_core_common/nebula_status.hpp"
 #include "nebula_core_common/point_types.hpp"
+#include "nebula_core_common/util/expected.hpp"
 #include "nebula_core_decoders/nebula_driver_base.hpp"
 #include "nebula_robosense_common/robosense_common.hpp"
 #include "nebula_robosense_decoders/decoders/robosense_scan_decoder.hpp"
@@ -29,6 +30,7 @@
 
 namespace nebula::drivers
 {
+enum class RobosenseDecodeError { PACKET_PARSE_FAILED, DRIVER_NOT_OK };
 /// @brief Robosense driver
 class RobosenseDriver : NebulaDriverBase
 {
@@ -68,6 +70,11 @@ public:
   /// @param robosense_scan Message
   /// @return tuple of Point cloud and timestamp
   std::tuple<drivers::NebulaPointCloudPtr, double> parse_cloud_packet(
+    const std::vector<uint8_t> & packet,
+    std::optional<uint64_t> receive_timestamp_ns = std::nullopt);
+
+  /// Distinguish a rejected packet from a valid packet that has not completed a scan.
+  util::expected<std::tuple<NebulaPointCloudPtr, double>, RobosenseDecodeError> decode_packet(
     const std::vector<uint8_t> & packet,
     std::optional<uint64_t> receive_timestamp_ns = std::nullopt);
 };

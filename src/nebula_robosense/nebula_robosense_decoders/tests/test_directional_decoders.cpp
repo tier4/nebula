@@ -6,6 +6,7 @@
 #include "nebula_robosense_decoders/decoders/em4.hpp"
 #include "nebula_robosense_decoders/decoders/emx.hpp"
 #include "nebula_robosense_decoders/decoders/robosense_decoder_directional.hpp"
+#include "nebula_robosense_decoders/robosense_decoder_settings.hpp"
 #include "nebula_robosense_decoders/robosense_driver.hpp"
 #include "nebula_robosense_decoders/robosense_info_driver.hpp"
 
@@ -16,7 +17,9 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -178,6 +181,8 @@ TEST(DirectionalDecoder, OptionalEmxCaptureProducesFiniteNonblankClouds)
   auto config = std::make_shared<RobosenseSensorConfiguration>();
   config->sensor_model = SensorModel::ROBOSENSE_EMX;
   const auto logger = std::make_shared<TestLogger>();
+  config->frame_id = "robosense";
+  config->return_mode = ReturnMode::SINGLE_STRONGEST;
   RobosenseInfoDriver info(config, logger);
   std::vector<std::vector<uint8_t>> msop;
   size_t info_count = 0;
@@ -227,6 +232,8 @@ TEST(DirectionalDecoder, HostReceiveTimeAndE1BlockOffsetsAreConsistent)
 {
   auto config = std::make_shared<RobosenseSensorConfiguration>();
   config->sensor_model = SensorModel::ROBOSENSE_E1;
+  config->frame_id = "robosense";
+  config->return_mode = ReturnMode::SINGLE_STRONGEST;
   config->use_sensor_time = false;
   RobosenseDriver driver(config, nullptr, std::make_shared<TestLogger>());
   EXPECT_FALSE(std::get<0>(driver.parse_cloud_packet(bytes(make_packet<E1>(1)))));
@@ -250,6 +257,148 @@ TEST(DirectionalDecoder, DiagnosticsCannotReportOkForStaleOrUnsynchronizedData)
   EXPECT_EQ(robosense_diagnostic_summary({{"sync_status", "timeout"}}, false).first, 1);
   EXPECT_EQ(robosense_diagnostic_summary({{"sync_status", "success"}}, false).first, 0);
   EXPECT_EQ(robosense_diagnostic_summary({{"sync_status", "success"}}, true).first, 3);
+}
+
+TEST(DirectionalDecoder, SharesConfigurationAndCalibrationWithoutNetworkSettings)
+{
+  for (auto model :
+       {SensorModel::ROBOSENSE_E1, SensorModel::ROBOSENSE_EM4, SensorModel::ROBOSENSE_EMX}) {
+    auto config = std::make_shared<RobosenseSensorConfiguration>();
+    config->sensor_model = model;
+    config->frame_id = "offline";
+    config->return_mode = ReturnMode::SINGLE_STRONGEST;
+    EXPECT_TRUE(validate_decoder_settings(*config).has_value());
+    const auto calibration = make_directional_calibration(model);
+    EXPECT_TRUE(directional_calibration_ready(model, *calibration));
+    EXPECT_NO_THROW(RobosenseDriver(config, calibration, std::make_shared<TestLogger>()));
+    RobosenseDriver driver(config, calibration, std::make_shared<TestLogger>());
+    const auto rejected = driver.decode_packet({}, 1);
+    ASSERT_FALSE(rejected.has_value());
+    EXPECT_EQ(rejected.error(), RobosenseDecodeError::PACKET_PARSE_FAILED);
+    if (model != SensorModel::ROBOSENSE_E1) {
+      auto invalid_calibration = std::make_shared<RobosenseCalibrationConfiguration>(*calibration);
+      invalid_calibration->half_vcsel_yaw_offset.clear();
+      EXPECT_THROW(
+        RobosenseDriver(config, invalid_calibration, std::make_shared<TestLogger>()),
+        std::invalid_argument);
+    }
+    config->return_mode = ReturnMode::UNKNOWN;
+    EXPECT_FALSE(validate_decoder_settings(*config).has_value());
+    EXPECT_THROW(
+      RobosenseDriver(config, calibration, std::make_shared<TestLogger>()), std::invalid_argument);
+  }
+  RobosenseSensorConfiguration config;
+  config.sensor_model = SensorModel::ROBOSENSE_E1;
+  config.frame_id = "offline";
+  config.return_mode = ReturnMode::DUAL;
+  EXPECT_FALSE(validate_decoder_settings(config).has_value());
+  config.return_mode = ReturnMode::SINGLE_STRONGEST;
+  config.scan_phase = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_FALSE(validate_decoder_settings(config).has_value());
+  EXPECT_THROW(
+    RobosenseDriver(nullptr, nullptr, std::make_shared<TestLogger>()), std::invalid_argument);
+}
+TEST(RobosenseSettings, EverySupportedModelAndReturnMode)
+{
+  for (auto model :
+       {SensorModel::ROBOSENSE_BPEARL_V3, SensorModel::ROBOSENSE_BPEARL_V4,
+        SensorModel::ROBOSENSE_HELIOS, SensorModel::ROBOSENSE_E1, SensorModel::ROBOSENSE_EM4,
+        SensorModel::ROBOSENSE_EMX}) {
+    for (auto mode :
+         {ReturnMode::SINGLE_FIRST, ReturnMode::SINGLE_LAST, ReturnMode::SINGLE_STRONGEST,
+          ReturnMode::DUAL}) {
+      RobosenseSensorConfiguration config;
+      config.sensor_model = model;
+      config.frame_id = "lidar";
+      config.return_mode = mode;
+      EXPECT_EQ(
+        validate_decoder_settings(config).has_value(),
+        model != SensorModel::ROBOSENSE_E1 || mode == ReturnMode::SINGLE_STRONGEST);
+    }
+  }
+}
+
+TEST(RobosenseSettings, EveryValidationRejectionAndNumericBoundary)
+{
+  RobosenseSensorConfiguration valid;
+  valid.sensor_model = SensorModel::ROBOSENSE_EMX;
+  valid.frame_id = "lidar";
+  valid.return_mode = ReturnMode::SINGLE_STRONGEST;
+  for (auto model : {SensorModel::UNKNOWN, SensorModel::HESAI_PANDAR64}) {
+    auto config = valid;
+    config.sensor_model = model;
+    EXPECT_FALSE(validate_decoder_settings(config).has_value());
+  }
+  auto config = valid;
+  config.frame_id.clear();
+  EXPECT_FALSE(validate_decoder_settings(config).has_value());
+  for (auto mode : {ReturnMode::UNKNOWN, ReturnMode::TRIPLE, ReturnMode::DUAL_LAST_STRONGEST}) {
+    config = valid;
+    config.return_mode = mode;
+    EXPECT_FALSE(validate_decoder_settings(config).has_value());
+  }
+  for (double value :
+       {-1.0, 361.0, std::numeric_limits<double>::quiet_NaN(),
+        std::numeric_limits<double>::infinity()}) {
+    config = valid;
+    config.scan_phase = value;
+    EXPECT_FALSE(validate_decoder_settings(config).has_value());
+  }
+  for (double value : {0.0, 360.0}) {
+    config = valid;
+    config.scan_phase = value;
+    EXPECT_TRUE(validate_decoder_settings(config).has_value());
+  }
+  for (double value :
+       {-1.0, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()}) {
+    config = valid;
+    config.dual_return_distance_threshold = value;
+    EXPECT_FALSE(validate_decoder_settings(config).has_value());
+  }
+  config = valid;
+  config.dual_return_distance_threshold = 0;
+  EXPECT_TRUE(validate_decoder_settings(config).has_value());
+  EXPECT_THROW(RobosenseDriver(nullptr, nullptr, nullptr), std::invalid_argument);
+  EXPECT_THROW(
+    RobosenseDriver(std::make_shared<RobosenseSensorConfiguration>(valid), nullptr, nullptr),
+    std::invalid_argument);
+}
+
+TEST(RobosenseSettings, EveryCalibrationReadinessCondition)
+{
+  for (auto model :
+       {SensorModel::ROBOSENSE_E1, SensorModel::ROBOSENSE_EM4, SensorModel::ROBOSENSE_EMX}) {
+    const auto calibration = make_directional_calibration(model);
+    ASSERT_TRUE(calibration);
+    EXPECT_TRUE(directional_calibration_ready(model, *calibration));
+    if (model == SensorModel::ROBOSENSE_E1) continue;
+    for (size_t field = 0; field < 3; ++field) {
+      for (int change : {-1, 1}) {
+        auto invalid = std::make_shared<RobosenseCalibrationConfiguration>(*calibration);
+        auto & values = field == 0   ? invalid->pixel_pitch
+                        : field == 1 ? invalid->half_vcsel_yaw_offset
+                                     : invalid->surface_pitch_offset;
+        values.resize(values.size() + change);
+        EXPECT_FALSE(directional_calibration_ready(model, *invalid));
+        auto config = std::make_shared<RobosenseSensorConfiguration>();
+        config->sensor_model = model;
+        config->frame_id = "lidar";
+        config->return_mode = ReturnMode::SINGLE_STRONGEST;
+        EXPECT_THROW(
+          RobosenseDriver(config, invalid, std::make_shared<TestLogger>()), std::invalid_argument);
+      }
+    }
+  }
+  RobosenseCalibrationConfiguration empty;
+  EXPECT_FALSE(directional_calibration_ready(SensorModel::UNKNOWN, empty));
+  EXPECT_FALSE(directional_calibration_ready(SensorModel::HESAI_PANDAR64, empty));
+  for (auto model :
+       {SensorModel::ROBOSENSE_BPEARL_V3, SensorModel::ROBOSENSE_BPEARL_V4,
+        SensorModel::ROBOSENSE_HELIOS}) {
+    EXPECT_TRUE(directional_calibration_ready(model, empty));
+    EXPECT_THROW(make_directional_calibration(model), std::invalid_argument);
+  }
+  EXPECT_THROW(make_directional_calibration(SensorModel::UNKNOWN), std::invalid_argument);
 }
 }  // namespace
 }  // namespace nebula::drivers

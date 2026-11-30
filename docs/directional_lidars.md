@@ -125,6 +125,9 @@ software filtering API.
 
 ## Validation Boundaries
 
+See [Offline decoding](offline_decoding.md) for the node-free library contracts and
+the responsibilities of Python adapters.
+
 Synthetic tests exercise packet layouts, return labels, timestamp selection, malformed
 input, and calibration requirements. Optional local recordings exercise
 EMX, RobinW, RobinE1X, FalconK, and HummingbirdD1 decoding. E1 and EM4 still lack

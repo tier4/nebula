@@ -16,6 +16,7 @@
 #include <nebula_seyond/hw_interface_wrapper.hpp>
 #include <nebula_seyond/hw_monitor_wrapper.hpp>
 #include <nebula_seyond/seyond_ros_wrapper.hpp>
+#include <nebula_seyond_decoders/seyond_decoder_settings.hpp>
 #include <rclcpp/rclcpp.hpp>
 
 #include <diagnostic_msgs/msg/diagnostic_status.hpp>
@@ -410,6 +411,8 @@ void SeyondRosWrapper::get_parameters()
   config_.horizontal_roi = get_parameter("horizontal_roi").as_double();
   config_.vertical_roi = get_parameter("vertical_roi").as_double();
   calibration_file_ = get_parameter("calibration_file").as_string();
+  const auto validation = nebula::drivers::validate_decoder_settings(config_);
+  if (!validation.has_value()) throw std::invalid_argument(validation.error());
 }
 
 }  // namespace nebula::ros

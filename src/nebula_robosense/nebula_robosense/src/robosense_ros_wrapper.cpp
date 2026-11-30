@@ -6,6 +6,7 @@
 
 #include <nebula_core_common/util/string_conversions.hpp>
 #include <nebula_core_ros/rclcpp_logger.hpp>
+#include <nebula_robosense_decoders/robosense_decoder_settings.hpp>
 #include <rclcpp/qos.hpp>
 
 #include <robosense_msgs/msg/detail/robosense_info_packet__struct.hpp>
@@ -24,41 +25,11 @@
 
 namespace nebula::ros
 {
-namespace
-{
-bool directional_calibration_ready(
-  nebula::drivers::SensorModel sensor_model,
-  const nebula::drivers::RobosenseCalibrationConfiguration & calibration)
-{
-  if (sensor_model == nebula::drivers::SensorModel::ROBOSENSE_EMX) {
-    return calibration.pixel_pitch.size() == 192 && calibration.surface_pitch_offset.size() == 2;
-  }
-  if (sensor_model == nebula::drivers::SensorModel::ROBOSENSE_EM4) {
-    return calibration.pixel_pitch.size() == 520 && calibration.surface_pitch_offset.size() == 4;
-  }
-  if (sensor_model == nebula::drivers::SensorModel::ROBOSENSE_E1) {
-    return true;
-  }
-  return true;
-}
-}  // namespace
 
 std::shared_ptr<const nebula::drivers::RobosenseCalibrationConfiguration>
 RobosenseRosWrapper::make_default_directional_calibration() const
 {
-  auto calib = drivers::RobosenseCalibrationConfiguration();
-  if (sensor_cfg_ptr_->sensor_model == drivers::SensorModel::ROBOSENSE_EMX) {
-    calib.set_channel_size(192);
-  } else if (sensor_cfg_ptr_->sensor_model == drivers::SensorModel::ROBOSENSE_EM4) {
-    calib.set_channel_size(520);
-  } else if (sensor_cfg_ptr_->sensor_model == drivers::SensorModel::ROBOSENSE_E1) {
-    calib.set_channel_size(128);
-  } else {
-    calib.set_channel_size(128);
-  }
-
-  return std::make_shared<const nebula::drivers::RobosenseCalibrationConfiguration>(
-    std::move(calib));
+  return drivers::make_directional_calibration(sensor_cfg_ptr_->sensor_model);
 }
 
 RobosenseRosWrapper::RobosenseRosWrapper(const rclcpp::NodeOptions & options)
@@ -225,7 +196,9 @@ Status RobosenseRosWrapper::validate_and_set_config(
   if (new_config->return_mode == nebula::drivers::ReturnMode::UNKNOWN) {
     return Status::INVALID_ECHO_MODE;
   }
-  if (new_config->frame_id.empty()) {
+  const auto validation = drivers::validate_decoder_settings(*new_config);
+  if (!validation.has_value()) {
+    RCLCPP_ERROR_STREAM(get_logger(), validation.error());
     return Status::SENSOR_CONFIG_ERROR;
   }
   if (
