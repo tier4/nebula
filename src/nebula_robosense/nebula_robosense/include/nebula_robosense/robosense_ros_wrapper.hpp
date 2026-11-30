@@ -27,6 +27,7 @@
 #include <rclcpp_components/register_node_macro.hpp>
 
 #include <nebula_msgs/msg/nebula_packet.hpp>
+#include <nebula_msgs/msg/nebula_packets.hpp>
 #include <robosense_msgs/msg/detail/robosense_info_packet__struct.hpp>
 #include <robosense_msgs/msg/robosense_info_packet.hpp>
 #include <robosense_msgs/msg/robosense_scan.hpp>
@@ -64,7 +65,7 @@ private:
 
   void receive_info_packet_callback(std::vector<uint8_t> & packet);
 
-  void receive_scan_message_callback(std::unique_ptr<robosense_msgs::msg::RobosenseScan> scan_msg);
+  void receive_scan_message_callback(nebula_msgs::msg::NebulaPackets::UniquePtr scan_msg);
 
   nebula::Status declare_and_get_sensor_config_params();
 
@@ -82,9 +83,12 @@ private:
   std::shared_ptr<const nebula::drivers::RobosenseSensorConfiguration> sensor_cfg_ptr_;
 
   rclcpp::Publisher<robosense_msgs::msg::RobosenseInfoPacket>::SharedPtr info_packets_pub_;
+  rclcpp::Publisher<nebula_msgs::msg::NebulaPacket>::SharedPtr extended_info_packets_pub_;
 
-  rclcpp::Subscription<robosense_msgs::msg::RobosenseScan>::SharedPtr packets_sub_;
+  rclcpp::Subscription<nebula_msgs::msg::NebulaPackets>::SharedPtr packets_sub_;
   rclcpp::Subscription<robosense_msgs::msg::RobosenseInfoPacket>::SharedPtr info_packets_sub_;
+  rclcpp::Subscription<robosense_msgs::msg::RobosenseScan>::SharedPtr legacy_packets_sub_;
+  rclcpp::Subscription<nebula_msgs::msg::NebulaPacket>::SharedPtr extended_info_packets_sub_;
 
   bool launch_hw_;
 
@@ -93,6 +97,14 @@ private:
   std::optional<RobosenseDecoderWrapper> decoder_wrapper_;
 
   std::optional<nebula::drivers::RobosenseInfoDriver> info_driver_;
+  bool replay_calibration_applied_{false};
+  bool using_default_directional_calibration_{false};
+  bool warned_return_mode_mismatch_{false};
+  bool warned_network_mismatch_{false};
+  bool reported_sync_status_{false};
+
+  std::shared_ptr<const nebula::drivers::RobosenseCalibrationConfiguration>
+  make_default_directional_calibration() const;
 
   std::mutex mtx_config_;
 

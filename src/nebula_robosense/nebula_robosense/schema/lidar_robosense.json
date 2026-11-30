@@ -5,7 +5,7 @@
   "definitions": {
     "sensor_model": {
       "$ref": "../../../nebula_core/nebula_core_ros/schema/hardware.json#/definitions/sensor_model",
-      "enum": ["Helios", "Bpearl"]
+      "enum": ["Helios", "Bpearl", "E1", "EM4", "EMX"]
     },
     "return_mode": {
       "$ref": "../../../nebula_core/nebula_core_ros/schema/misc.json#/definitions/return_mode",

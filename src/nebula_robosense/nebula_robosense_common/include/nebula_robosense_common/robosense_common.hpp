@@ -32,11 +32,18 @@ namespace drivers
 // Flag for detecting Bpearl version
 constexpr uint8_t bpearl_v4_flag = 0x04;
 
+inline bool is_directional_robosense(SensorModel model)
+{
+  return model == SensorModel::ROBOSENSE_E1 || model == SensorModel::ROBOSENSE_EM4 ||
+         model == SensorModel::ROBOSENSE_EMX;
+}
+
 /// @brief struct for Robosense sensor configuration
 struct RobosenseSensorConfiguration : LidarConfigurationBase
 {
-  uint16_t gnss_port{};  // difop
-  double scan_phase{};   // start/end angle
+  uint16_t gnss_port{};  // info/difop
+  uint16_t difop2_port{};
+  double scan_phase{};  // start/end angle
   double dual_return_distance_threshold{};
 };
 
@@ -49,6 +56,7 @@ inline std::ostream & operator<<(std::ostream & os, RobosenseSensorConfiguration
   os << "Robosense Sensor Configuration:" << '\n';
   os << (LidarConfigurationBase)(arg) << '\n';
   os << "GNSS Port: " << arg.gnss_port << '\n';
+  os << "DIFOP2 Port: " << arg.difop2_port << '\n';
   os << "Scan Phase: " << arg.scan_phase;
   return os;
 }
@@ -78,53 +86,77 @@ struct ChannelCorrection
 /// @brief struct for Robosense calibration configuration
 struct RobosenseCalibrationConfiguration : CalibrationConfigurationBase
 {
+  // Reference: rs_driver's EM4 decoder uses 0.01 degree for all calibration fields.
+  // Its EMX decoder uses 1/512 degree for yaw and 1/200 degree for pitch/surface.
   std::vector<ChannelCorrection> calibration;
+  std::vector<int16_t> half_vcsel_yaw_offset;
+  std::vector<int16_t> pixel_pitch;
+  std::vector<int16_t> surface_pitch_offset;
 
-  void set_channel_size(const size_t channel_num) { calibration.resize(channel_num); }
+  static int16_t nominal_emx_pitch(size_t channel)
+  {
+    return static_cast<int16_t>(-4832 + static_cast<int>(channel) * 42);
+  }
+
+  void set_channel_size(const size_t channel_num)
+  {
+    calibration.resize(channel_num);
+    if (channel_num == 192) {  // EMX
+      half_vcsel_yaw_offset.assign(24, 0);
+      pixel_pitch.resize(192);
+      for (size_t i = 0; i < pixel_pitch.size(); ++i) {
+        pixel_pitch[i] = nominal_emx_pitch(i);
+      }
+      surface_pitch_offset.assign(2, 0);
+    }
+    if (channel_num == 520) {  // EM4
+      half_vcsel_yaw_offset.assign(26, 0);
+      pixel_pitch.resize(520);
+      for (size_t i = 0; i < pixel_pitch.size(); ++i) {
+        pixel_pitch[i] = static_cast<int16_t>(-1300 + static_cast<int>(i) * 5);
+      }
+      surface_pitch_offset.assign(4, 0);
+    }
+  }
 
   template <typename stream_t>
-  inline nebula::Status load_from_stream(stream_t & stream)
+  inline ::nebula::Status load_from_stream(stream_t & stream)
   {
     std::string header;
     std::getline(stream, header);
 
-    char sep;
-    size_t laser_id;
-    float elevation;
-    float azimuth;
-    Status load_status = Status::OK;
+    std::vector<bool> seen(calibration.size(), false);
+    ::nebula::Status load_status = ::nebula::Status::OK;
     for (size_t i = 0; i < calibration.size(); ++i) {
-      stream >> laser_id >> sep >> elevation >> sep >> azimuth;
-
-      if (laser_id <= 0 || laser_id > calibration.size()) {
-        std::cout << "Invalid laser id: " << laser_id << std::endl;
-        load_status = Status::INVALID_CALIBRATION_FILE;
-      }
-      if (std::isnan(elevation) || std::isnan(azimuth)) {
-        std::cout << "Invalid calibration data" << laser_id << "," << elevation << "," << azimuth
-                  << std::endl;
-        load_status = Status::INVALID_CALIBRATION_FILE;
-      }
+      size_t laser_id{};
+      float elevation{};
+      float azimuth{};
+      char first_sep{};
+      char second_sep{};
       if (
-        calibration[laser_id - 1].has_value() && calibration[laser_id - 1].elevation != elevation &&
-        calibration[laser_id - 1].azimuth != azimuth) {
-        std::cout << "Duplicate calibration data for laser id: " << laser_id << std::endl;
-        load_status = Status::INVALID_CALIBRATION_FILE;
+        !(stream >> laser_id >> first_sep >> elevation >> second_sep >> azimuth) ||
+        first_sep != ',' || second_sep != ',' || laser_id == 0 || laser_id > calibration.size() ||
+        !std::isfinite(elevation) || !std::isfinite(azimuth)) {
+        load_status = ::nebula::Status::INVALID_CALIBRATION_FILE;
+        break;
       }
+      if (seen[laser_id - 1]) {
+        load_status = ::nebula::Status::INVALID_CALIBRATION_FILE;
+        break;
+      }
+      seen[laser_id - 1] = true;
 
       ChannelCorrection correction{azimuth, elevation};
       calibration[laser_id - 1] = correction;
     }
 
-    for (auto & calib : calibration) {
-      if (!calib.has_value()) {
-        std::cout << calib.elevation << "," << calib.azimuth << std::endl;
-        std::cout << "Missing calibration data" << std::endl;
-        load_status = Status::INVALID_CALIBRATION_FILE;
+    for (size_t i = 0; i < calibration.size(); ++i) {
+      if (!seen[i]) {
+        load_status = ::nebula::Status::INVALID_CALIBRATION_FILE;
       }
     }
 
-    if (load_status != Status::OK) {
+    if (load_status != ::nebula::Status::OK) {
       for (auto & correction : calibration) {
         correction.elevation = NAN;
         correction.azimuth = NAN;
@@ -134,11 +166,11 @@ struct RobosenseCalibrationConfiguration : CalibrationConfigurationBase
     return load_status;
   }
 
-  inline nebula::Status load_from_file(const std::string & calibration_file)
+  inline ::nebula::Status load_from_file(const std::string & calibration_file)
   {
     std::ifstream ifs(calibration_file);
     if (!ifs) {
-      return Status::INVALID_CALIBRATION_FILE;
+      return ::nebula::Status::INVALID_CALIBRATION_FILE;
     }
 
     const auto status = load_from_stream(ifs);
@@ -149,7 +181,7 @@ struct RobosenseCalibrationConfiguration : CalibrationConfigurationBase
   /// @brief Loading calibration data (not used)
   /// @param calibration_content
   /// @return Resulting status
-  inline nebula::Status load_from_string(const std::string & calibration_content)
+  inline ::nebula::Status load_from_string(const std::string & calibration_content)
   {
     std::stringstream ss;
     ss << calibration_content;
@@ -163,11 +195,11 @@ struct RobosenseCalibrationConfiguration : CalibrationConfigurationBase
   /// @brief Saving calibration data (not used)
   /// @param calibration_file
   /// @return Resulting status
-  inline nebula::Status save_file(const std::string & calibration_file)
+  inline ::nebula::Status save_file(const std::string & calibration_file)
   {
     std::ofstream ofs(calibration_file);
     if (!ofs) {
-      return Status::CANNOT_SAVE_FILE;
+      return ::nebula::Status::CANNOT_SAVE_FILE;
     }
     ofs << "Laser id,Elevation,Azimuth" << std::endl;
 
@@ -179,7 +211,7 @@ struct RobosenseCalibrationConfiguration : CalibrationConfigurationBase
     }
 
     ofs.close();
-    return Status::OK;
+    return ::nebula::Status::OK;
   }
 
   [[nodiscard]] inline ChannelCorrection get_correction(const size_t channel_id) const
