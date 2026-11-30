@@ -18,6 +18,8 @@
       sensor_ip: 127.0.0.1
       host_ip: 127.0.0.1
       data_port: 7502
+      # Kernel UDP receive buffer (SO_RCVBUF) in bytes. Capped by net.core.rmem_max.
+      udp_socket_receive_buffer_size_bytes: 5400000
 
     # Decoder configuration
     fov:

@@ -35,6 +35,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -153,6 +154,26 @@ util::expected<drivers::OusterSensorConfiguration, ConfigError> load_config_from
         std::to_string(data_port.value())};
   }
   config.connection.data_port = static_cast<uint16_t>(data_port.value());
+
+  {
+    rcl_interfaces::msg::ParameterDescriptor descriptor = param_read_only();
+    descriptor.description = "Kernel UDP receive buffer size (SO_RCVBUF) in bytes for data socket.";
+    // As per `man 7 setsockopt`, the minimum value is 256 bytes.
+    descriptor.integer_range = int_range(256, std::numeric_limits<int32_t>::max(), 1);
+    try {
+      config.connection.udp_socket_receive_buffer_size_bytes =
+        static_cast<uint32_t>(node.declare_parameter<int64_t>(
+          "connection.udp_socket_receive_buffer_size_bytes",
+          static_cast<int64_t>(config.connection.udp_socket_receive_buffer_size_bytes),
+          descriptor));
+    } catch (const std::exception & e) {
+      return ConfigError{
+        ConfigError::Code::PARAMETER_DECLARATION_FAILED,
+        std::string(
+          "Failed to declare/read parameter 'connection.udp_socket_receive_buffer_size_bytes': ") +
+          e.what()};
+    }
+  }
 
   const auto azimuth_min =
     declare_required_parameter<double>(node, "fov.azimuth.min_deg", param_read_write());

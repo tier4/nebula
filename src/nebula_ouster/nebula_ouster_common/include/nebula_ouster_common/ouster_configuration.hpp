@@ -35,6 +35,9 @@ struct ConnectionConfiguration
   uint16_t data_port;
   /// Maximum UDP payload we allocate for recv (Ouster frames are often 12k–64kB; default was 1500).
   uint32_t receiver_mtu_bytes{65527};
+  /// Kernel UDP receive buffer size (SO_RCVBUF) in bytes for the data socket. The kernel clamps it
+  /// to `net.core.rmem_max`.
+  uint32_t udp_socket_receive_buffer_size_bytes{5'400'000};
 };
 
 // JSON: extra keys optional so older config files keep working.
@@ -45,6 +48,7 @@ inline void to_json(nlohmann::json & j, const ConnectionConfiguration & c)
     {"sensor_ip", c.sensor_ip},
     {"data_port", c.data_port},
     {"receiver_mtu_bytes", c.receiver_mtu_bytes},
+    {"udp_socket_receive_buffer_size_bytes", c.udp_socket_receive_buffer_size_bytes},
   };
 }
 
@@ -55,6 +59,9 @@ inline void from_json(const nlohmann::json & j, ConnectionConfiguration & c)
   j.at("data_port").get_to(c.data_port);
   if (j.contains("receiver_mtu_bytes")) {
     j.at("receiver_mtu_bytes").get_to(c.receiver_mtu_bytes);
+  }
+  if (j.contains("udp_socket_receive_buffer_size_bytes")) {
+    j.at("udp_socket_receive_buffer_size_bytes").get_to(c.udp_socket_receive_buffer_size_bytes);
   }
 }
 

@@ -66,6 +66,16 @@ if(BUILD_TESTING)
             ${_nebula_ouster_sdk}/ouster_core/include
             ${_nebula_ouster_sdk}/ouster_core/include/optional-lite
   )
+
+  ament_add_gtest(
+    test_ouster_configuration
+    test/test_ouster_configuration.cpp
+  )
+  target_link_libraries(
+    test_ouster_configuration
+    nebula_ouster_common
+    nebula_core_common::nebula_core_common
+  )
 endif()
 
 ament_package()

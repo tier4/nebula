@@ -46,6 +46,8 @@ util::expected<std::monostate, OusterHwInterface::Error> OusterHwInterface::sens
     connections::UdpSocket::Builder builder(
       connection_configuration_.host_ip, connection_configuration_.data_port);
     builder.set_mtu(static_cast<size_t>(connection_configuration_.receiver_mtu_bytes));
+    builder.set_socket_buffer_size(
+      static_cast<size_t>(connection_configuration_.udp_socket_receive_buffer_size_bytes));
     udp_socket_.emplace(std::move(builder).bind());
 
     // Callback can only be set while udp_socket_ is nullopt, so we don't need locking here
