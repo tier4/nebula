@@ -2,8 +2,9 @@
 
 #include "nebula_ouster_common/ouster_configuration.hpp"
 
-#include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
+
+#include <gtest/gtest.h>
 
 namespace nebula::drivers
 {
