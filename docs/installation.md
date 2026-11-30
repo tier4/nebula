@@ -7,7 +7,7 @@ Nebula officially supports the following ROS 2 distros:
 - [Humble](https://docs.ros.org/en/humble/Installation.html)
 - [Jazzy](https://docs.ros.org/en/jazzy/Installation.html)
 
-Other ROS 2 distros, such as [Rolling](https://docs.ros.org/en/rolling/Installation.html), might
+Other ROS 2 distros, such as [Rolling](https://docs.ros.org/en/rolling/Get-Started/Installation.html), might
 work, but are not officially supported at this time.
 
 ## Getting the source and building
@@ -46,7 +46,8 @@ Available vendor packages are:
 
 - `nebula_hesai` - Hesai LiDARs (Pandar series, AT128, OT128, etc.)
 - `nebula_velodyne` - Velodyne LiDARs (VLP-16, VLP-32, VLS-128)
-- `nebula_robosense` - Robosense LiDARs (Bpearl, Helios)
+- `nebula_robosense` - Robosense LiDARs (Bpearl, Helios, E1, EM4, EMX)
+- `nebula_seyond` - Seyond LiDARs (Falcon K, Robin W, Robin E1X, Hummingbird D1)
 - `nebula_continental` - Continental radars (ARS548, SRR520)
 
 ## Testing your build

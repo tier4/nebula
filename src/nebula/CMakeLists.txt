@@ -6,6 +6,8 @@ find_package(ament_cmake REQUIRED)
 
 if(BUILD_TESTING)
   find_package(ros_testing REQUIRED)
+  find_package(ament_cmake_pytest REQUIRED)
+  ament_add_pytest_test(test_directional_configuration test/test_directional_configuration.py)
 
   # Smoke tests for all sensor models
   foreach(
@@ -26,7 +28,14 @@ if(BUILD_TESTING)
     VLP32
     VLS128
     Helios
-    Bpearl)
+    Bpearl
+    E1
+    EM4
+    EMX
+    FalconK
+    RobinW
+    RobinE1X
+    HummingbirdD1)
     string(TOLOWER ${MODEL}_smoke_test test_name)
     add_ros_test(
       test/smoke_test.py

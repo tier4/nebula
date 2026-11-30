@@ -7,6 +7,9 @@ For all sensors, the respective configuration file is found under `nebula_<vendo
 The launch file for a given vendor is called `<vendor>_launch_all_hw.xml` and is found in the `nebula_<vendor>` package.
 The `sensor_model` parameter below decides which sensor driver is launched.
 
+See [Directional LiDARs](directional_lidars.md) for model-specific return modes,
+calibration, PTP, control limitations, and outstanding hardware validation.
+
 ## Hesai LiDARs
 
 | Model        | `sensor_model` | Configuration file      | Test status |
@@ -38,6 +41,24 @@ The `sensor_model` parameter below decides which sensor driver is launched.
 | ------ | -------------- | ------------------ | ----------- |
 | Bpearl | Bpearl         | Bpearl.param.yaml  | ⚠️          |
 | Helios | Helios         | Helios.param.yaml  | ⚠️          |
+| E1     | E1             | E1.param.yaml      | ⚠️          |
+| EM4    | EM4            | EM4.param.yaml     | ⚠️          |
+| EMX    | EMX            | EMX.param.yaml     | ⚠️          |
+
+!!! note
+
+    Robosense sensors cannot be configured from the driver. On startup, Nebula reads the sensor's
+    current configuration via DIFOP packets and warns if it differs from the driver's settings
+    (return mode, IP addresses, ports, time sync status). Use RSView to change the sensor's settings.
+
+## Seyond LiDARs
+
+| Model          | `sensor_model` | Configuration file       | Test status |
+| -------------- | -------------- | ------------------------ | ----------- |
+| Falcon K       | FalconK        | FalconK.param.yaml       | ⚠️          |
+| Robin W        | RobinW         | RobinW.param.yaml        | ⚠️          |
+| Robin E1X      | RobinE1X       | RobinE1X.param.yaml      | ⚠️          |
+| Hummingbird D1 | HummingbirdD1  | HummingbirdD1.param.yaml | ⚠️          |
 
 ## Continental radars
 
