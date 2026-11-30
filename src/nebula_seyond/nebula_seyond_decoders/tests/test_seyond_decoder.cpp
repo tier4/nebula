@@ -1,0 +1,189 @@
+// Copyright 2026 TIER IV, Inc.
+// SPDX-License-Identifier: Apache-2.0
+#include <nebula_seyond_decoders/packet_validation.hpp>
+#include <nebula_seyond_decoders/seyond_decoder.hpp>
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <vector>
+
+namespace nebula::drivers
+{
+namespace
+{
+template <typename Packet, typename Block>
+std::vector<uint8_t> make_packet(uint8_t type, uint8_t mode, const Block & block)
+{
+  Packet packet{};
+  packet.common.magic_number = 0x176a;
+  packet.common.major_version = 4;
+  packet.common.size = sizeof(Packet) + sizeof(Block);
+  packet.common.ts_start_us = 1000000;
+  packet.type = type;
+  packet.item_number = 1;
+  packet.item_size = sizeof(Block);
+  packet.multi_return_mode = mode;
+  packet.is_first_sub_frame = true;
+  packet.is_last_sub_frame = true;
+  std::vector<uint8_t> data(packet.common.size);
+  std::memcpy(data.data(), &packet, sizeof(packet));
+  std::memcpy(data.data() + sizeof(packet), &block, sizeof(block));
+  const auto crc = seyond_packet_checksum(data.data(), data.size());
+  std::memcpy(data.data() + offsetof(SeyondPacketCommon, checksum), &crc, sizeof(crc));
+  return data;
+}
+}  // namespace
+
+TEST(SeyondDecoder, EnhancedSingleAndBothDualModes)
+{
+  for (auto model : {SeyondSensorModel::ROBIN_W, SeyondSensorModel::ROBIN_E1X}) {
+    SeyondSensorConfiguration config{};
+    config.sensor_model = model;
+    NebulaPointCloudPtr cloud;
+    SeyondDecoder decoder(config, [&](auto points, auto) { cloud = points; });
+    const uint8_t type = model == SeyondSensorModel::ROBIN_W ? 7 : 5;
+    SeyondEnBlock single{};
+    single.points[0].radius = 400;
+    auto data = make_packet<SeyondDataPacket>(type, 1, single);
+    EXPECT_EQ(decoder.unpack(data).points_unpacked, 1U);
+    ASSERT_TRUE(cloud);
+    EXPECT_EQ(cloud->size(), 1U);
+    for (uint8_t mode : {2, 3}) {
+      SeyondEnBlockDual dual{};
+      dual.points[0].radius = 400;
+      dual.points[4].radius = 800;
+      data = make_packet<SeyondDataPacket>(type, mode, dual);
+      EXPECT_EQ(decoder.unpack(data).points_unpacked, 2U);
+      EXPECT_EQ(cloud->size(), 2U);
+    }
+  }
+}
+
+TEST(SeyondDecoder, RejectsCorruptionAndTruncation)
+{
+  SeyondSensorConfiguration config{};
+  config.sensor_model = SeyondSensorModel::ROBIN_W;
+  SeyondDecoder decoder(config, [](auto, auto) { FAIL() << "Invalid packet published"; });
+  SeyondEnBlock block{};
+  block.points[0].radius = 400;
+  auto data = make_packet<SeyondDataPacket>(7, 1, block);
+  ASSERT_TRUE(seyond_packet_is_valid(data));
+  data.back() ^= 1;
+  EXPECT_FALSE(seyond_packet_is_valid(data));
+  EXPECT_EQ(decoder.unpack(data).points_unpacked, 0U);
+  data.resize(30);
+  EXPECT_EQ(decoder.unpack(data).points_unpacked, 0U);
+}
+
+TEST(SeyondDecoder, CompactRequiresCalibration)
+{
+  SeyondSensorConfiguration config{};
+  config.sensor_model = SeyondSensorModel::ROBIN_W;
+  SeyondDecoder decoder(config, [](auto, auto) { FAIL() << "Uncalibrated cloud published"; });
+  SeyondCoBlock block{};
+  block.points[0].radius = 400;
+  EXPECT_EQ(decoder.unpack(make_packet<SeyondDataPacket>(13, 1, block)).points_unpacked, 0U);
+}
+
+TEST(SeyondDecoder, FalconMinimalSinglePacketAndOutOfEffectiveNpsRange)
+{
+  SeyondSensorConfiguration config{};
+  config.sensor_model = SeyondSensorModel::FALCON_K;
+  SeyondDecoder decoder(config, [](auto, auto) {});
+  SeyondBlock block{};
+  block.header.h_angle = 20000;
+  block.header.v_angle = 10000;
+  block.points[0].radius = 200;
+  EXPECT_EQ(decoder.unpack(make_packet<SeyondFalconDataPacket>(1, 1, block)).points_unpacked, 1U);
+}
+
+TEST(SeyondDecoder, RejectsInvalidReturnModesAndMismatchedLayouts)
+{
+  SeyondSensorConfiguration config{};
+  config.sensor_model = SeyondSensorModel::ROBIN_W;
+  SeyondDecoder decoder(config, [](auto, auto) { FAIL() << "Invalid return layout published"; });
+  SeyondEnBlock single{};
+  single.points[0].radius = 400;
+  for (uint8_t mode : {0, 2, 3, 4}) {
+    EXPECT_EQ(decoder.unpack(make_packet<SeyondDataPacket>(7, mode, single)).points_unpacked, 0U);
+  }
+  SeyondEnBlockDual dual{};
+  dual.points[0].radius = 400;
+  EXPECT_EQ(decoder.unpack(make_packet<SeyondDataPacket>(7, 1, dual)).points_unpacked, 0U);
+  EXPECT_EQ(decoder.telemetry().unsupported_packets.load(), 5U);
+}
+
+TEST(SeyondDecoder, UsesSelectedScanOriginAndClassifiesDualReturns)
+{
+  for (bool sensor_time : {false, true}) {
+    SeyondSensorConfiguration config{};
+    config.sensor_model = SeyondSensorModel::ROBIN_W;
+    config.use_sensor_time = sensor_time;
+    NebulaPointCloudPtr cloud;
+    uint64_t stamp = 0;
+    SeyondDecoder decoder(config, [&](auto points, auto timestamp) {
+      cloud = points;
+      stamp = timestamp;
+    });
+    SeyondEnBlockDual dual{};
+    dual.points[0].radius = 400;
+    dual.points[0].intensity = 200;
+    dual.points[4].radius = 800;
+    dual.points[4].intensity = 100;
+    EXPECT_EQ(
+      decoder.unpack(make_packet<SeyondDataPacket>(7, 3, dual), 2000000000ULL).points_unpacked, 2U);
+    ASSERT_TRUE(cloud);
+    ASSERT_EQ(cloud->size(), 2U);
+    EXPECT_EQ(stamp, sensor_time ? 1000000000ULL : 2000000000ULL);
+    EXPECT_EQ((*cloud)[0].return_type, static_cast<uint8_t>(ReturnType::STRONGEST));
+    EXPECT_EQ((*cloud)[1].return_type, static_cast<uint8_t>(ReturnType::LAST));
+  }
+}
+
+TEST(SeyondDecoder, RecordedPayloads)
+{
+  const auto * fixture = std::getenv("NEBULA_SEYOND_UDP_FIXTURE");
+  const auto * model = std::getenv("NEBULA_SEYOND_MODEL");
+  const auto * calibration_path = std::getenv("NEBULA_SEYOND_CALIBRATION");
+  if (!fixture || !model || !calibration_path)
+    GTEST_SKIP() << "Optional local recording not supplied";
+  const auto calibration = SeyondCalibrationData::load_from_file(calibration_path);
+  ASSERT_TRUE(calibration.has_value());
+  SeyondSensorConfiguration config{};
+  config.sensor_model = seyond_sensor_model_from_string(model);
+  ASSERT_NE(config.sensor_model, SeyondSensorModel::UNKNOWN);
+  size_t clouds = 0;
+  size_t points = 0;
+  SeyondDecoder decoder(
+    config,
+    [&](auto cloud, auto stamp) {
+      EXPECT_GT(stamp, 0U);
+      EXPECT_FALSE(cloud->empty());
+      for (const auto & point : *cloud) {
+        EXPECT_TRUE(std::isfinite(point.x) && std::isfinite(point.y) && std::isfinite(point.z));
+      }
+      ++clouds;
+      points += cloud->size();
+    },
+    calibration.value());
+  std::ifstream stream(fixture, std::ios::binary);
+  ASSERT_TRUE(stream.is_open());
+  while (stream.peek() != std::char_traits<char>::eof()) {
+    uint8_t header[4];
+    ASSERT_TRUE(stream.read(reinterpret_cast<char *>(header), sizeof(header)));
+    const size_t size = header[2] | (static_cast<size_t>(header[3]) << 8);
+    std::vector<uint8_t> data(size);
+    ASSERT_TRUE(stream.read(reinterpret_cast<char *>(data.data()), size));
+    decoder.unpack(data);
+  }
+  EXPECT_GT(clouds, 0U);
+  EXPECT_GT(points, 1000U);
+  std::cout << "Seyond replay: clouds=" << clouds << " points=" << points << '\n';
+}
+}  // namespace nebula::drivers
