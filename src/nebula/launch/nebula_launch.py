@@ -35,7 +35,8 @@ SENSOR_MODELS_HESAI = [
     "PandarXT32",
     "PandarXT32M",
 ]
-SENSOR_MODELS_ROBOSENSE = ["Bpearl", "Helios"]
+SENSOR_MODELS_ROBOSENSE = ["Bpearl", "Helios", "E1", "EM4", "EMX"]
+SENSOR_MODELS_SEYOND = ["FalconK", "RobinW", "RobinE1X", "HummingbirdD1"]
 SENSOR_MODELS_CONTINENTAL = ["ARS548", "SRR520"]
 
 SENSOR_MODELS = (
@@ -43,6 +44,7 @@ SENSOR_MODELS = (
     + SENSOR_MODELS_HESAI
     + SENSOR_MODELS_ROBOSENSE
     + SENSOR_MODELS_CONTINENTAL
+    + SENSOR_MODELS_SEYOND
 )
 
 
@@ -64,6 +66,9 @@ def launch_setup(context: launch.LaunchContext, *args, **kwargs):
     elif sensor_model in SENSOR_MODELS_CONTINENTAL:
         vendor_package = "nebula_continental"
         vendor_launch_file = "continental_launch_all_hw.xml"
+    elif sensor_model in SENSOR_MODELS_SEYOND:
+        vendor_package = "nebula_seyond"
+        vendor_launch_file = "seyond_launch_all_hw.xml"
     else:
         raise KeyError(f"Sensor model {sensor_model} does not have an associated launch file")
 

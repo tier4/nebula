@@ -13,6 +13,7 @@ Copyright &copy; 2023 TIER IV, Inc.
 nav = [
   { "Home" = "index.md" },
   { "Supported sensors" = "supported_sensors.md" },
+  { "Directional LiDARs" = "directional_lidars.md" },
   { "Installation" = "installation.md" },
   { "Usage" = "usage.md" },
   { "Parameters" = [
