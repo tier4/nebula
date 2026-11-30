@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include <nebula_seyond_decoders/packet_validation.hpp>
 #include <nebula_seyond_decoders/seyond_decoder.hpp>
+#include <nebula_seyond_decoders/seyond_decoder_settings.hpp>
 
 #include <gtest/gtest.h>
 
@@ -10,6 +11,8 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <limits>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -185,5 +188,78 @@ TEST(SeyondDecoder, RecordedPayloads)
   EXPECT_GT(clouds, 0U);
   EXPECT_GT(points, 1000U);
   std::cout << "Seyond replay: clouds=" << clouds << " points=" << points << '\n';
+}
+
+TEST(SeyondDecoder, SharedValidationDoesNotRequireNetworkOrDeviceControl)
+{
+  for (auto model :
+       {SeyondSensorModel::FALCON_K, SeyondSensorModel::ROBIN_W, SeyondSensorModel::ROBIN_E1X,
+        SeyondSensorModel::HUMMINGBIRD_D1}) {
+    SeyondSensorConfiguration config;
+    config.sensor_model = model;
+    EXPECT_TRUE(validate_decoder_settings(config).has_value());
+    EXPECT_NO_THROW(SeyondDecoder(config, [](auto, auto) {}));
+    EXPECT_THROW(SeyondDecoder(config, {}), std::invalid_argument);
+    config.return_mode = ReturnMode::UNKNOWN;
+    EXPECT_FALSE(validate_decoder_settings(config).has_value());
+    EXPECT_THROW(SeyondDecoder(config, [](auto, auto) {}), std::invalid_argument);
+    config.return_mode = ReturnMode::STRONGEST;
+    config.fov.azimuth.start = std::numeric_limits<float>::quiet_NaN();
+    EXPECT_FALSE(validate_decoder_settings(config).has_value());
+  }
+}
+
+TEST(SeyondSettings, EverySupportedModelReturnAndReflectanceCombination)
+{
+  for (auto model :
+       {SeyondSensorModel::FALCON_K, SeyondSensorModel::ROBIN_W, SeyondSensorModel::ROBIN_E1X,
+        SeyondSensorModel::HUMMINGBIRD_D1}) {
+    for (auto mode : {ReturnMode::STRONGEST, ReturnMode::DUAL, ReturnMode::DUAL_LAST_STRONGEST}) {
+      for (auto reflectance :
+           {SeyondReflectanceMode::NONE, SeyondReflectanceMode::INTENSITY,
+            SeyondReflectanceMode::REFLECTIVITY}) {
+        SeyondSensorConfiguration config;
+        config.sensor_model = model;
+        config.return_mode = mode;
+        config.reflectance_mode = reflectance;
+        EXPECT_TRUE(validate_decoder_settings(config).has_value());
+        EXPECT_NO_THROW(SeyondDecoder(config, [](auto, auto) {}));
+      }
+    }
+  }
+}
+
+TEST(SeyondSettings, EveryValidationRejectionAndFovBoundary)
+{
+  SeyondSensorConfiguration valid;
+  valid.sensor_model = SeyondSensorModel::ROBIN_W;
+  auto config = valid;
+  config.sensor_model = SeyondSensorModel::UNKNOWN;
+  EXPECT_FALSE(validate_decoder_settings(config).has_value());
+  config = valid;
+  config.frame_id.clear();
+  EXPECT_FALSE(validate_decoder_settings(config).has_value());
+  config = valid;
+  config.reflectance_mode = static_cast<SeyondReflectanceMode>(255);
+  EXPECT_FALSE(validate_decoder_settings(config).has_value());
+  for (auto mode : {ReturnMode::UNKNOWN, ReturnMode::TRIPLE, ReturnMode::SINGLE_FIRST}) {
+    config = valid;
+    config.return_mode = mode;
+    EXPECT_FALSE(validate_decoder_settings(config).has_value());
+    EXPECT_THROW(SeyondDecoder(config, [](auto, auto) {}), std::invalid_argument);
+  }
+  for (size_t field = 0; field < 4; ++field) {
+    for (float value :
+         {-361.0F, 361.0F, std::numeric_limits<float>::quiet_NaN(),
+          std::numeric_limits<float>::infinity(), -360.0F, 360.0F}) {
+      config = valid;
+      float * angles[] = {
+        &config.fov.azimuth.start, &config.fov.azimuth.end, &config.fov.elevation.start,
+        &config.fov.elevation.end};
+      *angles[field] = value;
+      EXPECT_EQ(validate_decoder_settings(config).has_value(), value == -360 || value == 360);
+    }
+  }
+  EXPECT_THROW(SeyondDecoder(valid, {}), std::invalid_argument);
 }
 }  // namespace nebula::drivers
