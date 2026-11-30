@@ -40,7 +40,9 @@ struct OUSTER_API_CLASS FieldDecodeInfo {
      */
     template <typename T>
     T get(const uint8_t* buffer) const {
-        uint64_t word = *reinterpret_cast<const uint64_t*>(buffer + offset);
+        // nebula: zero-init + memcpy avoids gcc 11 -Wmaybe-uninitialized false positive
+        uint64_t word = 0;
+        std::memcpy(&word, buffer + offset, sizeof(word));
         word &= mask;
         if (shift > 0) {
             word >>= shift;
