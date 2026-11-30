@@ -8,6 +8,8 @@ if(BUILD_TESTING)
   find_package(ros_testing REQUIRED)
   find_package(ament_cmake_pytest REQUIRED)
   ament_add_pytest_test(test_directional_configuration test/test_directional_configuration.py)
+  ament_add_pytest_test(test_seyond_config
+                       ${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/tests/test_seyond_config.py)
 
   # Smoke tests for all sensor models
   foreach(
