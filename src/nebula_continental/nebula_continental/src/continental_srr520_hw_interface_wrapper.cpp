@@ -25,6 +25,18 @@
 
 namespace nebula::ros
 {
+namespace
+{
+// message_filters on ROS 2 Lyrical and later takes rclcpp::QoS, and removed subscriber.h.
+auto to_message_filters_qos(const rclcpp::QoS & qos)
+{
+#if __has_include(<message_filters/subscriber.h>)
+  return qos.get_rmw_qos_profile();
+#else
+  return qos;
+#endif
+}
+}  // namespace
 
 ContinentalSRR520HwInterfaceWrapper::ContinentalSRR520HwInterfaceWrapper(
   rclcpp::Node * const parent_node,
@@ -56,8 +68,10 @@ void ContinentalSRR520HwInterfaceWrapper::sensor_interface_start()
   }
 
   if (Status::OK == status_) {
-    odometry_sub_.subscribe(parent_node_, "odometry_input");
-    acceleration_sub_.subscribe(parent_node_, "acceleration_input");
+    odometry_sub_.subscribe(
+      parent_node_, "odometry_input", to_message_filters_qos(rclcpp::QoS{10}));
+    acceleration_sub_.subscribe(
+      parent_node_, "acceleration_input", to_message_filters_qos(rclcpp::QoS{10}));
 
     sync_ptr_ =
       std::make_shared<ExactTimeSync>(ExactTimeSyncPolicy(10), odometry_sub_, acceleration_sub_);
