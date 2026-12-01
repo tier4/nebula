@@ -92,7 +92,7 @@ public:
             } else if (request.find("/large") != std::string::npos) {
               response = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n";
               std::string large_chunk(5000, 'A');
-              char len_buf[16];
+              char len_buf[24];
               snprintf(len_buf, sizeof(len_buf), "%zx\r\n", large_chunk.length());
               response += len_buf;
               response += large_chunk;
