@@ -22,19 +22,38 @@
 
 #include <algorithm>
 #include <memory>
+#include <string>
+#include <type_traits>
+#include <utility>
 
 namespace nebula::ros
 {
 namespace
 {
-// message_filters on ROS 2 Lyrical and later takes rclcpp::QoS, and removed subscriber.h.
-auto to_message_filters_qos(const rclcpp::QoS & qos)
+// message_filters::Subscriber::subscribe() takes only rmw_qos_profile_t on Humble and Jazzy, and
+// only rclcpp::QoS on Lyrical.
+template <typename SubscriberT, typename = void>
+struct AcceptsRclcppQos : std::false_type
 {
-#if __has_include(<message_filters/subscriber.h>)
-  return qos.get_rmw_qos_profile();
-#else
-  return qos;
-#endif
+};
+
+template <typename SubscriberT>
+struct AcceptsRclcppQos<
+  SubscriberT, std::void_t<decltype(std::declval<SubscriberT &>().subscribe(
+                 std::declval<rclcpp::Node *>(), std::declval<const std::string &>(),
+                 std::declval<const rclcpp::QoS &>()))> > : std::true_type
+{
+};
+
+template <typename SubscriberT>
+void subscribe_with_qos(
+  SubscriberT & subscriber, rclcpp::Node * node, const std::string & topic, const rclcpp::QoS & qos)
+{
+  if constexpr (AcceptsRclcppQos<SubscriberT>::value) {
+    subscriber.subscribe(node, topic, qos);
+  } else {
+    subscriber.subscribe(node, topic, qos.get_rmw_qos_profile());
+  }
 }
 }  // namespace
 
@@ -68,10 +87,8 @@ void ContinentalSRR520HwInterfaceWrapper::sensor_interface_start()
   }
 
   if (Status::OK == status_) {
-    odometry_sub_.subscribe(
-      parent_node_, "odometry_input", to_message_filters_qos(rclcpp::QoS{10}));
-    acceleration_sub_.subscribe(
-      parent_node_, "acceleration_input", to_message_filters_qos(rclcpp::QoS{10}));
+    subscribe_with_qos(odometry_sub_, parent_node_, "odometry_input", rclcpp::QoS{10});
+    subscribe_with_qos(acceleration_sub_, parent_node_, "acceleration_input", rclcpp::QoS{10});
 
     sync_ptr_ =
       std::make_shared<ExactTimeSync>(ExactTimeSyncPolicy(10), odometry_sub_, acceleration_sub_);
