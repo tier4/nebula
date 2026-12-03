@@ -1,5 +1,20 @@
 # Offline Decoding
 
+The optional `nebula_py` package exposes `RobosenseDecoder` for E1/EM4/EMX and
+`SeyondDecoder` for FalconK/RobinW/RobinE1X/HummingbirdD1. Both accept the existing YAML
+decoder parameters through `load_parameters()`, and decode `NebulaPacket` or
+`NebulaPackets` objects or serialized CDR bytes. The `nebula_py` package README contains
+the complete Python API and calibration options.
+
+```python
+from nebula_py import RobosenseDecoder, load_parameters
+
+decoder = RobosenseDecoder(load_parameters("E1.param.yaml"))
+for cdr_bytes in recorded_messages:
+    for result in decoder.decode(cdr_bytes, "nebula_msgs/msg/NebulaPackets"):
+        pointcloud = result.pointcloud
+```
+
 The Robosense E1, EM4 and EMX and Seyond FalconK, RobinW, RobinE1X and HummingbirdD1
 decoders can run as synchronous C++ libraries without a ROS node, executor, timer,
 network socket, or live device. The ROS wrappers and offline callers use the same
