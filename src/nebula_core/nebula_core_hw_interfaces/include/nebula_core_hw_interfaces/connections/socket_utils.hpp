@@ -50,6 +50,16 @@ private:
 };
 
 /**
+ * @brief Exception thrown when the peer does not accept the data to send within the given time.
+ *        It is a SocketError, so existing handlers keep working.
+ */
+class SendTimeoutError : public SocketError
+{
+public:
+  SendTimeoutError() : SocketError("Send timeout") {}
+};
+
+/**
  * @brief Exception thrown when the API is used incorrectly.
  */
 class UsageError : public std::runtime_error

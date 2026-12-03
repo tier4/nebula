@@ -320,6 +320,146 @@ TEST(TestTcp, TestLargePayloadSendReceive)
   EXPECT_TRUE(std::equal(received_data.begin(), received_data.end(), payload.begin()));
 }
 
+/// @brief Accepts one connection and never reads from it. With `reset_on_release`, the connection
+/// is aborted with an RST once `release()` is called; otherwise it stays open until destruction.
+class TcpNeverReadServer
+{
+public:
+  explicit TcpNeverReadServer(uint16_t port, bool reset_on_release = false)
+  : fd_(socket(AF_INET, SOCK_STREAM, 0)), reset_on_release_(reset_on_release)
+  {
+    if (fd_ == -1) throw std::runtime_error("Failed to create server socket");
+
+    int opt = 1;
+    setsockopt(fd_, SOL_SOCKET, SO_REUSEADDR | SO_REUSEPORT, &opt, sizeof(opt));
+
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = INADDR_ANY;
+    address.sin_port = htons(port);
+
+    if (bind(fd_, (struct sockaddr *)&address, sizeof(address)) == -1) {
+      throw std::runtime_error("Failed to bind server socket");
+    }
+    listen(fd_, 3);
+
+    thread_ = std::thread([this]() {
+      int client = accept(fd_, nullptr, nullptr);
+      if (client < 0) return;
+
+      while (running_ && !released_) {
+        std::this_thread::sleep_for(5ms);
+      }
+
+      if (reset_on_release_) {
+        linger abort_on_close{1, 0};
+        setsockopt(client, SOL_SOCKET, SO_LINGER, &abort_on_close, sizeof(abort_on_close));
+      }
+      ::close(client);
+    });
+  }
+
+  TcpNeverReadServer(const TcpNeverReadServer &) = delete;
+  TcpNeverReadServer(TcpNeverReadServer &&) = delete;
+  TcpNeverReadServer & operator=(const TcpNeverReadServer &) = delete;
+  TcpNeverReadServer & operator=(TcpNeverReadServer &&) = delete;
+
+  ~TcpNeverReadServer()
+  {
+    running_ = false;
+    shutdown(fd_, SHUT_RDWR);
+    ::close(fd_);
+    if (thread_.joinable()) thread_.join();
+  }
+
+  void release() { released_ = true; }
+
+private:
+  int fd_;
+  bool reset_on_release_;
+  std::atomic_bool running_{true};
+  std::atomic_bool released_{false};
+  std::thread thread_;
+};
+
+// Far more than the send and receive buffers on both ends of a loopback connection can hold
+static const size_t g_unsendable_size = 128UL * 1024 * 1024;
+
+TEST(TestTcp, TestSendWithTimeoutSucceeds)
+{
+  TcpEchoThenCloseServer server(g_server_port);
+  std::vector<uint8_t> payload{1, 2, 3, 4};
+
+  auto sock = TcpSocket::Builder(g_localhost_ip, g_server_port).connect();
+  ASSERT_NO_THROW(sock.send(payload, 1000ms));
+  EXPECT_EQ(sock.receive(4, 1000ms), payload);
+}
+
+TEST(TestTcp, TestSendTimesOutWhenPeerNeverReads)
+{
+  TcpNeverReadServer server(g_server_port);
+  auto sock = TcpSocket::Builder(g_localhost_ip, g_server_port).connect();
+  std::vector<uint8_t> payload(g_unsendable_size, 0x5A);
+
+  const auto start = std::chrono::steady_clock::now();
+  EXPECT_THROW(sock.send(payload, 200ms), SendTimeoutError);
+  const auto elapsed = std::chrono::steady_clock::now() - start;
+
+  EXPECT_GE(elapsed, 150ms);
+  EXPECT_LT(elapsed, 2000ms);
+}
+
+TEST(TestTcp, TestSendTimeoutIsASocketError)
+{
+  TcpNeverReadServer server(g_server_port);
+  auto sock = TcpSocket::Builder(g_localhost_ip, g_server_port).connect();
+  std::vector<uint8_t> payload(g_unsendable_size, 0x5A);
+
+  // Handlers written before the dedicated exception existed must keep catching it
+  EXPECT_THROW(sock.send(payload, 100ms), SocketError);
+}
+
+TEST(TestTcp, TestSendWithZeroTimeoutDoesNotWait)
+{
+  TcpNeverReadServer server(g_server_port);
+  auto sock = TcpSocket::Builder(g_localhost_ip, g_server_port).connect();
+
+  // Zero is a timeout, not "wait forever": what fits is sent, the rest times out right away
+  EXPECT_NO_THROW(sock.send({1, 2, 3, 4}, 0ms));
+
+  std::vector<uint8_t> payload(g_unsendable_size, 0x5A);
+  const auto start = std::chrono::steady_clock::now();
+  EXPECT_THROW(sock.send(payload, 0ms), SendTimeoutError);
+  EXPECT_LT(std::chrono::steady_clock::now() - start, 1000ms);
+}
+
+TEST(TestTcp, TestSendToResetConnectionIsNotATimeout)
+{
+  TcpNeverReadServer server(g_server_port, true);
+  auto sock = TcpSocket::Builder(g_localhost_ip, g_server_port).connect();
+  std::vector<uint8_t> payload(g_unsendable_size, 0x5A);
+
+  // Fill the buffers so the sender is waiting for space, then abort the connection
+  std::thread aborter([&server]() {
+    std::this_thread::sleep_for(100ms);
+    server.release();
+  });
+
+  bool timed_out = false;
+  bool failed = false;
+  try {
+    sock.send(payload, 5000ms);
+  } catch (const SendTimeoutError &) {
+    timed_out = true;
+  } catch (const SocketError &) {
+    failed = true;
+  }
+  aborter.join();
+
+  EXPECT_FALSE(timed_out) << "A reset connection was reported as a timeout";
+  EXPECT_TRUE(failed);
+}
+
 }  // namespace nebula::drivers::connections
 
 int main(int argc, char * argv[])

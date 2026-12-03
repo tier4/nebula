@@ -31,6 +31,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cassert>
 #include <cerrno>
@@ -39,6 +40,7 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -210,19 +212,40 @@ public:
    * re-created by the caller before the socket can be used again.
    *
    * @param data The data to send
+   * @param timeout Maximum time to wait for the peer to accept all of @p data. Without a value,
+   * the call blocks until all data is sent. A value of zero does not wait: it sends what the socket
+   * accepts right away and times out if that is not everything.
+   * @throws SendTimeoutError if @p timeout elapses before all data is sent
    * @throws SocketError if send fails
    */
-  void send(const std::vector<uint8_t> & data)
+  void send(
+    const std::vector<uint8_t> & data,
+    std::optional<std::chrono::milliseconds> timeout = std::nullopt)
   {
+    const auto deadline = timeout.has_value() ? std::chrono::steady_clock::now() + *timeout
+                                              : std::chrono::steady_clock::time_point{};
+
+    // Waiting for POLLOUT alone does not bound ::send() on a blocking socket, which can still
+    // block until the whole buffer is accepted. With a timeout, send without ever blocking.
+    const int flags = timeout.has_value() ? (MSG_NOSIGNAL | MSG_DONTWAIT) : MSG_NOSIGNAL;
+
     size_t total_sent = 0;
     while (total_sent < data.size()) {
+      if (timeout.has_value()) wait_writable(deadline);
+
       ssize_t result{-1};
       do {
-        result =
-          ::send(sock_fd_.get(), data.data() + total_sent, data.size() - total_sent, MSG_NOSIGNAL);
+        result = ::send(sock_fd_.get(), data.data() + total_sent, data.size() - total_sent, flags);
       } while (result == -1 && errno == EINTR);
 
-      if (result == -1) throw SocketError(errno);
+      if (result == -1) {
+        if (timeout.has_value() && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+          // Writable per poll, but no room after all. Wait again, within the deadline.
+          if (std::chrono::steady_clock::now() >= deadline) throw SendTimeoutError();
+          continue;
+        }
+        throw SocketError(errno);
+      }
       total_sent += static_cast<size_t>(result);
     }
   }
@@ -269,6 +292,35 @@ public:
   TcpSocket & operator=(TcpSocket &&) = delete;
 
 private:
+  /// @brief Wait until the socket can accept data, or until @p deadline.
+  /// @throws SendTimeoutError if the deadline passes first
+  /// @throws SocketError if the connection failed or was closed by the peer
+  void wait_writable(std::chrono::steady_clock::time_point deadline)
+  {
+    // Round up so that a sub-millisecond remainder does not turn into a busy loop
+    const auto left =
+      std::chrono::ceil<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+    const int timeout_ms = static_cast<int>(std::max<int64_t>(left.count(), 0));
+
+    pollfd pfd{sock_fd_.get(), POLLOUT, 0};
+    int status{-1};
+    do {
+      status = poll(&pfd, 1, timeout_ms);
+    } while (status == -1 && errno == EINTR);
+
+    if (status == -1) throw SocketError(errno);
+    if (status == 0) throw SendTimeoutError();
+    if (pfd.revents & POLLOUT) return;
+
+    // POLLERR, POLLHUP or POLLNVAL without POLLOUT: this is a failed connection, not a timeout
+    int so_error = 0;
+    socklen_t len = sizeof(so_error);
+    if (getsockopt(sock_fd_.get(), SOL_SOCKET, SO_ERROR, &so_error, &len) == 0 && so_error != 0) {
+      throw SocketError(so_error);
+    }
+    throw SocketError("Connection closed");
+  }
+
   std::vector<uint8_t> receive_impl(size_t n, std::chrono::milliseconds timeout)
   {
     if (n == 0) throw UsageError("Receive size must be greater than zero");
