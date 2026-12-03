@@ -38,6 +38,12 @@ public:
   /// @return The last azimuth processed
   virtual int unpack(const std::vector<uint8_t> & msop_packet) = 0;
 
+  /// @brief Decode with the recorded/live receive time. Mechanical decoders retain their API.
+  virtual int unpack_with_timestamp(const std::vector<uint8_t> & packet, uint64_t)
+  {
+    return unpack(packet);
+  }
+
   /// @brief Indicates whether one full scan is ready
   /// @return Whether a scan is ready
   virtual bool has_scanned() = 0;

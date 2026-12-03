@@ -77,6 +77,24 @@ TEST(RobosenseCommonTest, ChannelCorrectionHasValueTracksNanState)
   EXPECT_TRUE(populated_correction.has_value());
 }
 
+TEST(RobosenseCommonTest, DirectionalNominalCalibrationHasTheVendorDimensionsAndUnits)
+{
+  RobosenseCalibrationConfiguration configuration;
+  configuration.set_channel_size(192);
+  EXPECT_EQ(configuration.half_vcsel_yaw_offset.size(), 24U);
+  ASSERT_EQ(configuration.pixel_pitch.size(), 192U);
+  EXPECT_EQ(configuration.surface_pitch_offset.size(), 2U);
+  for (size_t i = 0; i < configuration.pixel_pitch.size(); ++i) {
+    EXPECT_EQ(configuration.pixel_pitch[i], -4832 + static_cast<int>(i) * 42);
+  }
+  configuration.set_channel_size(520);
+  EXPECT_EQ(configuration.half_vcsel_yaw_offset.size(), 26U);
+  ASSERT_EQ(configuration.pixel_pitch.size(), 520U);
+  EXPECT_EQ(configuration.surface_pitch_offset.size(), 4U);
+  EXPECT_EQ(configuration.pixel_pitch.front(), -1300);
+  EXPECT_EQ(configuration.pixel_pitch.back(), 1295);
+}
+
 TEST(RobosenseCommonTest, DefaultInitializedSensorConfigurationStreamsWithoutCrashing)
 {
   const RobosenseSensorConfiguration configuration{};
@@ -191,6 +209,19 @@ TEST(RobosenseCommonTest, CalibrationConfigurationReportsFileErrors)
     configuration.load_from_file(missing_directory_file.string()),
     Status::INVALID_CALIBRATION_FILE);
   EXPECT_EQ(configuration.save_file(missing_directory_file.string()), Status::CANNOT_SAVE_FILE);
+}
+
+TEST(RobosenseCommonTest, InvalidCalibrationRowsNeverIndexOutsideChannelTable)
+{
+  for (const auto * row : {"0,1,2", "3,1,2", "-1,1,2", "1;1;2", "1,1", "bad"}) {
+    RobosenseCalibrationConfiguration configuration;
+    configuration.set_channel_size(2);
+    EXPECT_EQ(
+      configuration.load_from_string(std::string("id,elevation,azimuth\n") + row + "\n2,1,2\n"),
+      Status::INVALID_CALIBRATION_FILE);
+    EXPECT_FALSE(configuration.get_correction(0).has_value());
+    EXPECT_FALSE(configuration.get_correction(1).has_value());
+  }
 }
 
 }  // namespace

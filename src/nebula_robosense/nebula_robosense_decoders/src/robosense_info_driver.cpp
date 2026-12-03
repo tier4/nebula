@@ -4,9 +4,13 @@
 
 #include "nebula_robosense_decoders/decoders/bpearl_v3.hpp"
 #include "nebula_robosense_decoders/decoders/bpearl_v4.hpp"
+#include "nebula_robosense_decoders/decoders/e1.hpp"
+#include "nebula_robosense_decoders/decoders/em4.hpp"
+#include "nebula_robosense_decoders/decoders/emx.hpp"
 #include "nebula_robosense_decoders/decoders/helios.hpp"
 #include "nebula_robosense_decoders/decoders/robosense_info_decoder.hpp"
 
+#include <cstring>
 #include <map>
 #include <memory>
 #include <string>
@@ -14,16 +18,15 @@
 
 namespace nebula::drivers
 {
-
 RobosenseInfoDriver::RobosenseInfoDriver(
   const std::shared_ptr<const RobosenseSensorConfiguration> & sensor_configuration,
   const std::shared_ptr<loggers::Logger> & logger)
 {
-  // initialize proper parser from cloud config's model and echo mode
-  driver_status_ = nebula::Status::OK;
+  // Initialize proper parser from cloud config's model and echo mode
+  driver_status_ = ::nebula::Status::OK;
   switch (sensor_configuration->sensor_model) {
     case SensorModel::UNKNOWN:
-      driver_status_ = nebula::Status::INVALID_SENSOR_MODEL;
+      driver_status_ = ::nebula::Status::INVALID_SENSOR_MODEL;
       break;
     case SensorModel::ROBOSENSE_BPEARL_V3:
       info_decoder_.reset(new RobosenseInfoDecoder<BpearlV3>(logger));
@@ -34,9 +37,18 @@ RobosenseInfoDriver::RobosenseInfoDriver(
     case SensorModel::ROBOSENSE_HELIOS:
       info_decoder_.reset(new RobosenseInfoDecoder<Helios>(logger));
       break;
+    case SensorModel::ROBOSENSE_E1:
+      info_decoder_.reset(new RobosenseInfoDecoder<E1>(logger));
+      break;
+    case SensorModel::ROBOSENSE_EM4:
+      info_decoder_.reset(new RobosenseInfoDecoder<EM4>(logger));
+      break;
+    case SensorModel::ROBOSENSE_EMX:
+      info_decoder_.reset(new RobosenseInfoDecoder<EMX>(logger));
+      break;
 
     default:
-      driver_status_ = nebula::Status::NOT_INITIALIZED;
+      driver_status_ = ::nebula::Status::NOT_INITIALIZED;
       throw std::runtime_error("Driver not Implemented for selected sensor.");
       break;
   }
@@ -50,8 +62,8 @@ Status RobosenseInfoDriver::get_status()
 Status RobosenseInfoDriver::decode_info_packet(const std::vector<uint8_t> & packet)
 {
   const auto parsed = info_decoder_->parse_packet(packet);
-  if (parsed) return nebula::Status::OK;
-  return nebula::Status::ERROR_1;
+  if (parsed) return ::nebula::Status::OK;
+  return ::nebula::Status::ERROR_1;
 }
 
 std::map<std::string, std::string> RobosenseInfoDriver::get_sensor_info()
