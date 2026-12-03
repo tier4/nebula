@@ -29,6 +29,19 @@
 namespace
 {
 
+TEST(SensorModelCompatibility, NewDirectionalIdsAreAppendedToTheLegacyModelIds)
+{
+  using nebula::drivers::SensorModel;
+  EXPECT_EQ(static_cast<uint8_t>(SensorModel::UNKNOWN), 0);
+  EXPECT_EQ(static_cast<uint8_t>(SensorModel::HESAI_PANDAR64), 1);
+  EXPECT_EQ(static_cast<uint8_t>(SensorModel::VELODYNE_VLS128), 12);
+  EXPECT_EQ(static_cast<uint8_t>(SensorModel::ROBOSENSE_HELIOS), 18);
+  EXPECT_EQ(static_cast<uint8_t>(SensorModel::CONTINENTAL_SRR520), 22);
+  EXPECT_EQ(static_cast<uint8_t>(SensorModel::ROBOSENSE_E1), 23);
+  EXPECT_EQ(static_cast<uint8_t>(SensorModel::ROBOSENSE_EM4), 24);
+  EXPECT_EQ(static_cast<uint8_t>(SensorModel::ROBOSENSE_EMX), 25);
+}
+
 using nebula::Status;
 using nebula::drivers::CANSensorConfigurationBase;
 using nebula::drivers::EthernetSensorConfigurationBase;
@@ -126,7 +139,7 @@ TEST(NebulaCommonTest, ReturnModeStreamingAndParsingCoversSupportedValues)
 
 TEST(NebulaCommonTest, SensorModelStreamingAndStringConversionsRoundTrip)
 {
-  constexpr std::array<std::pair<SensorModel, std::string_view>, 23> streamed_values{{
+  constexpr std::array<std::pair<SensorModel, std::string_view>, 26> streamed_values{{
     {SensorModel::HESAI_PANDAR64, "Pandar64"},
     {SensorModel::HESAI_PANDAR40P, "Pandar40P"},
     {SensorModel::HESAI_PANDAR40M, "Pandar40M"},
@@ -149,6 +162,9 @@ TEST(NebulaCommonTest, SensorModelStreamingAndStringConversionsRoundTrip)
     {SensorModel::ROBOSENSE_BPEARL_V4, "BPEARL V4.0"},
     {SensorModel::CONTINENTAL_ARS548, "ARS548"},
     {SensorModel::CONTINENTAL_SRR520, "SRR520"},
+    {SensorModel::ROBOSENSE_E1, "E1"},
+    {SensorModel::ROBOSENSE_EM4, "EM4"},
+    {SensorModel::ROBOSENSE_EMX, "EMX"},
     {SensorModel::UNKNOWN, "Sensor Unknown"},
   }};
 
@@ -156,7 +172,7 @@ TEST(NebulaCommonTest, SensorModelStreamingAndStringConversionsRoundTrip)
     EXPECT_EQ(stream_to_string(value), expected_string);
   }
 
-  constexpr std::array<std::pair<std::string_view, SensorModel>, 22> canonical_round_trips{{
+  constexpr std::array<std::pair<std::string_view, SensorModel>, 25> canonical_round_trips{{
     {"Pandar64", SensorModel::HESAI_PANDAR64},
     {"Pandar40P", SensorModel::HESAI_PANDAR40P},
     {"Pandar40M", SensorModel::HESAI_PANDAR40M},
@@ -179,6 +195,9 @@ TEST(NebulaCommonTest, SensorModelStreamingAndStringConversionsRoundTrip)
     {"Bpearl_V4", SensorModel::ROBOSENSE_BPEARL_V4},
     {"ARS548", SensorModel::CONTINENTAL_ARS548},
     {"SRR520", SensorModel::CONTINENTAL_SRR520},
+    {"E1", SensorModel::ROBOSENSE_E1},
+    {"EM4", SensorModel::ROBOSENSE_EM4},
+    {"EMX", SensorModel::ROBOSENSE_EMX},
   }};
 
   for (const auto & [string_value, expected_model] : canonical_round_trips) {
