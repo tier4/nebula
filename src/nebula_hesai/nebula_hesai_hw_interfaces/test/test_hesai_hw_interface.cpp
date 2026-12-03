@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -120,7 +121,25 @@ public:
   uint16_t get_tcp_port() const { return tcp_port_; }
   uint16_t get_http_port() const { return http_port_; }
 
+  /// @brief Answer the next @p count requests for @p command_id with a PTC error code.
+  void fail_next(uint8_t command_id, int count)
+  {
+    std::lock_guard lock(failures_mutex_);
+    remaining_failures_[command_id] = count;
+  }
+
 private:
+  bool consume_failure(uint8_t command_id)
+  {
+    std::lock_guard lock(failures_mutex_);
+    auto it = remaining_failures_.find(command_id);
+    if (it == remaining_failures_.end() || it->second <= 0) {
+      return false;
+    }
+    --it->second;
+    return true;
+  }
+
   void handle_tcp_client(int client)
   {
     while (running_) {
@@ -174,6 +193,11 @@ private:
         // OK
       }
 
+      if (consume_failure(command_id)) {
+        ptc_error = nebula::drivers::g_ptc_error_code_other;
+        response_payload.clear();
+      }
+
       uint32_t resp_payload_len = response_payload.size();
       std::vector<uint8_t> response(8 + resp_payload_len);
       response[0] = nebula::drivers::g_ptc_command_header_high;
@@ -219,6 +243,8 @@ private:
   std::atomic_bool running_;
   std::thread tcp_thread_;
   std::thread http_thread_;
+  std::mutex failures_mutex_;
+  std::map<uint8_t, int> remaining_failures_;
 };
 
 class MockHesaiCalibration : public nebula::drivers::HesaiCalibrationConfigurationBase
@@ -496,6 +522,25 @@ TEST_F(TestHesaiHwInterface, TestCheckAndSetLidarRange)
 
   MockHesaiCalibration calib;
   // This will call the getter, calculate FoV, and then call set_lidar_range
+  EXPECT_EQ(hw_interface_->check_and_set_lidar_range(calib), nebula::Status::OK);
+}
+
+TEST_F(TestHesaiHwInterface, TestCheckAndSetLidarRangePtcError)
+{
+  auto config = std::make_shared<nebula::drivers::HesaiSensorConfiguration>();
+  config->sensor_model = nebula::drivers::SensorModel::HESAI_PANDARXT32;
+  config->sensor_ip = "127.0.0.1";
+  config->host_ip = "127.0.0.1";
+  config->data_port = 2368;
+  hw_interface_->set_sensor_configuration(config);
+  hw_interface_->set_target_model(config->sensor_model);
+  EXPECT_EQ(hw_interface_->initialize_tcp_socket(), nebula::Status::OK);
+
+  MockHesaiCalibration calib;
+  mock_sensor_->fail_next(nebula::drivers::g_ptc_command_set_lidar_range, 1);
+  // A failed write must surface as an exception rather than a non-OK status, so callers can retry
+  EXPECT_THROW(
+    static_cast<void>(hw_interface_->check_and_set_lidar_range(calib)), std::runtime_error);
   EXPECT_EQ(hw_interface_->check_and_set_lidar_range(calib), nebula::Status::OK);
 }
 

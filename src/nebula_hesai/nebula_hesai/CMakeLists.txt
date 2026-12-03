@@ -94,6 +94,10 @@ if(BUILD_TESTING)
   target_link_libraries(test_hesai_fault_message
                         nebula_hesai_decoders::nebula_hesai_decoders)
 
+  # Hardware retry helper test
+  ament_add_gtest(test_hw_retry tests/test_hw_retry.cpp)
+  target_include_directories(test_hw_retry PRIVATE include)
+
   # Scan rate test
   ament_add_gtest(test_hesai_scan_rate tests/test_hesai_scan_rate.cpp)
   target_link_libraries(test_hesai_scan_rate

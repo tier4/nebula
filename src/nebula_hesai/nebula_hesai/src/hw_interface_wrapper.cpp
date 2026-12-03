@@ -5,6 +5,7 @@
 #include "nebula_core_ros/cie_thread_factory.hpp"
 #include "nebula_core_ros/parameter_descriptors.hpp"
 #include "nebula_core_ros/rclcpp_logger.hpp"
+#include "nebula_hesai/hw_retry.hpp"
 #include "nebula_hesai_hw_interfaces/hesai_cmd_response.hpp"
 
 #include <nebula_core_common/util/string_conversions.hpp>
@@ -117,22 +118,41 @@ void HesaiHwInterfaceWrapper::configure_sensor()
   // gives a slow-to-respond sensor time to become ready. If configuration still cannot be applied,
   // we throw rather than run a misconfigured sensor; the caller decides whether that is fatal.
   const int attempts = retry_hw_ ? g_hw_config_max_attempts : 1;
-  for (int attempt = 1; attempt <= attempts; ++attempt) {
-    try {
-      hw_interface_->check_and_set_config();
-      return;
-    } catch (const std::exception & e) {
+  const bool configured = retry_on_exception(
+    attempts, g_hw_retry_delay, [this]() { hw_interface_->check_and_set_config(); },
+    [this](int attempt, int max_attempts, const std::exception & e) {
       RCLCPP_ERROR_STREAM(
-        logger_,
-        "Could not configure sensor (attempt " << attempt << "/" << attempts << "): " << e.what());
-    }
-    if (attempt < attempts) {
-      std::this_thread::sleep_for(g_hw_retry_delay);
-    }
-  }
+        logger_, "Could not configure sensor (attempt " << attempt << "/" << max_attempts
+                                                        << "): " << e.what());
+    });
 
-  throw std::runtime_error(
-    "Could not configure sensor after " + std::to_string(attempts) + " attempt(s)");
+  if (!configured) {
+    throw std::runtime_error(
+      "Could not configure sensor after " + std::to_string(attempts) + " attempt(s)");
+  }
+}
+
+void HesaiHwInterfaceWrapper::configure_lidar_range(
+  const drivers::HesaiCalibrationConfigurationBase & calibration)
+{
+  const int attempts = retry_hw_ ? g_hw_config_max_attempts : 1;
+  Status status = Status::OK;
+  const bool sent = retry_on_exception(
+    attempts, g_hw_retry_delay,
+    [&]() { status = hw_interface_->check_and_set_lidar_range(calibration); },
+    [this](int attempt, int max_attempts, const std::exception & e) {
+      RCLCPP_ERROR_STREAM(
+        logger_, "Could not set sensor FoV (attempt " << attempt << "/" << max_attempts
+                                                      << "): " << e.what());
+    });
+
+  if (!sent) {
+    throw std::runtime_error(
+      "Could not set sensor FoV after " + std::to_string(attempts) + " attempt(s)");
+  }
+  if (status != Status::OK) {
+    throw std::runtime_error("Could not set sensor FoV: " + util::to_string(status));
+  }
 }
 
 Status HesaiHwInterfaceWrapper::status()
