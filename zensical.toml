@@ -15,6 +15,7 @@ nav = [
   { "Supported sensors" = "supported_sensors.md" },
   { "Directional LiDARs" = "directional_lidars.md" },
   { "Seyond Configuration" = "seyond_configuration.md" },
+  { "Offline Decoding" = "offline_decoding.md" },
   { "Installation" = "installation.md" },
   { "Usage" = "usage.md" },
   { "Parameters" = [

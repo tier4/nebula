@@ -7,6 +7,7 @@
 #include <nebula_core_common/util/string_conversions.hpp>
 #include <nebula_core_ros/rclcpp_logger.hpp>
 #include <nebula_robosense_decoders/directional_calibration.hpp>
+#include <nebula_robosense_decoders/robosense_decoder_settings.hpp>
 #include <rclcpp/qos.hpp>
 
 #include <robosense_msgs/msg/detail/robosense_info_packet__struct.hpp>
@@ -213,7 +214,9 @@ Status RobosenseRosWrapper::validate_and_set_config(
   if (new_config->return_mode == nebula::drivers::ReturnMode::UNKNOWN) {
     return Status::INVALID_ECHO_MODE;
   }
-  if (new_config->frame_id.empty()) {
+  const auto validation = drivers::validate_decoder_settings(*new_config);
+  if (!validation.has_value()) {
+    RCLCPP_ERROR_STREAM(get_logger(), validation.error());
     return Status::SENSOR_CONFIG_ERROR;
   }
   if (

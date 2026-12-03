@@ -17,6 +17,7 @@
 #include <nebula_seyond_decoders/robin_e2x_nps_adjustment.hpp>
 #include <nebula_seyond_decoders/robin_w_nps_adjustment.hpp>
 #include <nebula_seyond_decoders/seyond_decoder.hpp>
+#include <nebula_seyond_decoders/seyond_decoder_settings.hpp>
 
 #include <algorithm>
 #include <array>
@@ -348,6 +349,8 @@ SeyondDecoder::SeyondDecoder(
   pointcloud_callback_(pointcloud_cb),
   max_points_per_scan_(max_points_per_scan)
 {
+  const auto validation = validate_decoder_settings(config_);
+  if (!validation.has_value()) throw std::invalid_argument(validation.error());
   if (!pointcloud_callback_)
     throw std::invalid_argument("Seyond decoder requires an output callback");
   if (max_points_per_scan_ == 0) throw std::invalid_argument("Scan point limit must be positive");

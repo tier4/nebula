@@ -10,8 +10,10 @@
 #include "nebula_robosense_decoders/decoders/helios.hpp"
 #include "nebula_robosense_decoders/decoders/robosense_decoder.hpp"
 #include "nebula_robosense_decoders/decoders/robosense_decoder_directional.hpp"
+#include "nebula_robosense_decoders/robosense_decoder_settings.hpp"
 
 #include <memory>
+#include <stdexcept>
 #include <tuple>
 #include <vector>
 
@@ -23,30 +25,20 @@ std::shared_ptr<const RobosenseCalibrationConfiguration> normalize_calibration_c
   const std::shared_ptr<const RobosenseSensorConfiguration> & sensor_configuration,
   const std::shared_ptr<const RobosenseCalibrationConfiguration> & calibration_configuration)
 {
-  const auto expected_pitch_count = [&]() -> size_t {
-    switch (sensor_configuration->sensor_model) {
-      case SensorModel::ROBOSENSE_EMX:
-        return 192;
-      case SensorModel::ROBOSENSE_EM4:
-        return 520;
-      default:
-        return 0;
+  const auto model = sensor_configuration->sensor_model;
+  if (model != SensorModel::ROBOSENSE_EMX && model != SensorModel::ROBOSENSE_EM4) {
+    return calibration_configuration;
+  }
+
+  if (calibration_configuration) {
+    if (!directional_calibration_ready(
+          sensor_configuration->sensor_model, *calibration_configuration)) {
+      throw std::invalid_argument("Invalid directional Robosense calibration dimensions");
     }
-  }();
-
-  if (expected_pitch_count == 0) {
     return calibration_configuration;
   }
 
-  if (
-    calibration_configuration &&
-    calibration_configuration->pixel_pitch.size() == expected_pitch_count) {
-    return calibration_configuration;
-  }
-
-  auto fallback = std::make_shared<RobosenseCalibrationConfiguration>();
-  fallback->set_channel_size(expected_pitch_count);
-  return fallback;
+  return make_directional_calibration(sensor_configuration->sensor_model);
 }
 }  // namespace
 
@@ -56,6 +48,11 @@ RobosenseDriver::RobosenseDriver(
   const std::shared_ptr<loggers::Logger> & logger)
 : logger_(logger)
 {
+  if (!sensor_configuration || !logger) {
+    throw std::invalid_argument("Robosense decoder requires configuration and a logger");
+  }
+  const auto validation = validate_decoder_settings(*sensor_configuration);
+  if (!validation.has_value()) throw std::invalid_argument(validation.error());
   const auto normalized_calibration =
     normalize_calibration_configuration(sensor_configuration, calibration_configuration);
 
@@ -111,18 +108,26 @@ Status RobosenseDriver::set_calibration_configuration(
 std::tuple<drivers::NebulaPointCloudPtr, double> RobosenseDriver::parse_cloud_packet(
   const std::vector<uint8_t> & packet, std::optional<uint64_t> receive_timestamp_ns)
 {
+  const auto result = decode_packet(packet, receive_timestamp_ns);
+  return result.has_value() ? result.value() : std::tuple<NebulaPointCloudPtr, double>{};
+}
+
+util::expected<std::tuple<NebulaPointCloudPtr, double>, RobosenseDecodeError>
+RobosenseDriver::decode_packet(
+  const std::vector<uint8_t> & packet, std::optional<uint64_t> receive_timestamp_ns)
+{
   std::tuple<drivers::NebulaPointCloudPtr, double> pointcloud;
 
   if (driver_status_ != nebula::Status::OK) {
     logger_->error("Driver not OK.");
-    return pointcloud;
+    return RobosenseDecodeError::DRIVER_NOT_OK;
   }
 
   const auto result = receive_timestamp_ns
                         ? scan_decoder_->unpack_with_timestamp(packet, *receive_timestamp_ns)
                         : scan_decoder_->unpack(packet);
   if (result < 0) {
-    return pointcloud;
+    return RobosenseDecodeError::PACKET_PARSE_FAILED;
   }
   if (scan_decoder_->has_scanned()) {
     pointcloud = scan_decoder_->get_pointcloud();
