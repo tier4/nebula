@@ -8,7 +8,6 @@
 #include <nebula_hesai_common/hesai_common.hpp>
 #include <rclcpp/serialization.hpp>
 #include <rclcpp/serialized_message.hpp>
-#include <rcpputils/filesystem_helper.hpp>
 #include <rosbag2_cpp/reader.hpp>
 #include <rosbag2_cpp/readers/sequential_reader.hpp>
 #include <rosbag2_storage/storage_options.hpp>
@@ -169,7 +168,7 @@ void HesaiRosDecoderTest::read_bag(
   }
   target_topic_name = std::regex_replace(target_topic_name, std::regex("/"), "_");
 
-  rcpputils::fs::path bag_dir(params_.bag_path);
+  std::filesystem::path bag_dir(params_.bag_path);
 
   storage_options.uri = params_.bag_path;
   storage_options.storage_id = params_.storage_id;

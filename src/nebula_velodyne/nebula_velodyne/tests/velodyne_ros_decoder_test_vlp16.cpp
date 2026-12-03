@@ -4,7 +4,6 @@
 
 #include "rclcpp/serialization.hpp"
 #include "rclcpp/serialized_message.hpp"
-#include "rcpputils/filesystem_helper.hpp"
 #include "rosbag2_cpp/reader.hpp"
 #include "rosbag2_cpp/readers/sequential_reader.hpp"
 #include "rosbag2_storage/storage_options.hpp"
@@ -323,8 +322,8 @@ void VelodyneRosDecoderTest::read_bag()
   }
   target_topic_name = std::regex_replace(target_topic_name, std::regex("/"), "_");
 
-  rcpputils::fs::path bag_dir(bag_path_);
-  rcpputils::fs::path pcd_dir = bag_dir.parent_path();
+  std::filesystem::path bag_dir(bag_path_);
+  std::filesystem::path pcd_dir = bag_dir.parent_path();
   int check_cnt = 0;
 
   storage_options.uri = bag_path_;
@@ -363,7 +362,7 @@ void VelodyneRosDecoderTest::read_bag()
 
           auto target_pcd_path = (pcd_dir / fn);
           std::cout << target_pcd_path << std::endl;
-          if (target_pcd_path.exists()) {
+          if (std::filesystem::exists(target_pcd_path)) {
             std::cout << "exists: " << target_pcd_path << std::endl;
             auto loaded_cloud = nebula::drivers::io::PcdReader::read<nebula::drivers::PointXYZ>(
               target_pcd_path.string());

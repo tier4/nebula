@@ -12,6 +12,7 @@
 
 #include <cstdlib>
 #include <ctime>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <string>
@@ -44,8 +45,8 @@ const nebula::ros::HesaiRosDecoderTestParams TEST_CONFIGS[9] = {
 // Compares geometrical output of decoder against pre-recorded reference pointcloud.
 TEST_P(DecoderTest, TestPcd)
 {
-  rcpputils::fs::path bag_dir(hesai_driver_->params_.bag_path);
-  rcpputils::fs::path pcd_dir = bag_dir.parent_path();
+  std::filesystem::path bag_dir(hesai_driver_->params_.bag_path);
+  std::filesystem::path pcd_dir = bag_dir.parent_path();
 
   auto ref_pointcloud = std::make_shared<nebula::drivers::PointCloud<nebula::drivers::PointXYZ>>();
   int check_cnt = 0;
@@ -59,7 +60,7 @@ TEST_P(DecoderTest, TestPcd)
 
     auto target_pcd_path = (pcd_dir / fn);
     RCLCPP_DEBUG_STREAM(*logger_, target_pcd_path);
-    if (target_pcd_path.exists()) {
+    if (std::filesystem::exists(target_pcd_path)) {
       RCLCPP_DEBUG_STREAM(*logger_, "exists: " << target_pcd_path);
       auto loaded_cloud =
         nebula::drivers::io::PcdReader::read<nebula::drivers::PointXYZ>(target_pcd_path.string());

@@ -22,6 +22,7 @@
 #include <rosbag2_cpp/writers/sequential_writer.hpp>
 
 #include <cmath>
+#include <filesystem>
 #include <iostream>
 #include <memory>
 #include <regex>
@@ -312,14 +313,14 @@ Status VelodyneRosOfflineExtractBag::read_bag()
   std::cout << skip_num_ << std::endl;
   std::cout << only_xyz_ << std::endl;
 
-  rcpputils::fs::path o_dir(out_path_);
+  std::filesystem::path o_dir(out_path_);
   auto target_topic_name = target_topic_;
   if (target_topic_name.substr(0, 1) == "/") {
     target_topic_name = target_topic_name.substr(1);
   }
   target_topic_name = std::regex_replace(target_topic_name, std::regex("/"), "_");
-  o_dir = o_dir / rcpputils::fs::path(target_topic_name);
-  if (rcpputils::fs::create_directories(o_dir)) {
+  o_dir = o_dir / std::filesystem::path(target_topic_name);
+  if (std::filesystem::create_directories(o_dir)) {
     std::cout << "created: " << o_dir << std::endl;
   }
   //  return Status::OK;
