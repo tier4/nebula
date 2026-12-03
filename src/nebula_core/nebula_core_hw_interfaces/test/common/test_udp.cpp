@@ -4,8 +4,10 @@
 #include "nebula_core_common/util/expected.hpp"
 #include "nebula_core_hw_interfaces/connections/udp.hpp"
 
+#include <arpa/inet.h>
 #include <gtest/gtest.h>
 #include <gtest/internal/gtest-internal.h>
+#include <sys/socket.h>
 
 #include <algorithm>
 #include <chrono>
@@ -195,6 +197,47 @@ TEST(TestUdp, TestFilteringSender)
 
   auto result_opt = receive_once(sock, g_send_receive_timeout);
   ASSERT_FALSE(result_opt.has_value());
+}
+
+TEST(TestUdp, SourcePortFilteringIsExplicitAndSupportsWildcard)
+{
+  SockFd sender{socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0)};
+  ASSERT_GE(sender.get(), 0);
+  sockaddr_in source{};
+  source.sin_family = AF_INET;
+  source.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  ASSERT_EQ(bind(sender.get(), reinterpret_cast<sockaddr *>(&source), sizeof(source)), 0);
+  socklen_t size = sizeof(source);
+  ASSERT_EQ(getsockname(sender.get(), reinterpret_cast<sockaddr *>(&source), &size), 0);
+  const auto source_port = ntohs(source.sin_port);
+  const uint16_t other_port = source_port == 65535 ? 1 : source_port + 1;
+  sockaddr_in destination{};
+  destination.sin_family = AF_INET;
+  destination.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  destination.sin_port = htons(g_host_port);
+  const std::vector<uint8_t> payload{1, 2, 3};
+  for (int mode = 0; mode < 4; ++mode) {
+    SCOPED_TRACE(mode);
+    UdpSocket::Builder builder(g_localhost_ip, g_host_port);
+    builder.limit_to_sender(g_localhost_ip, other_port);
+    if (mode != 0) {
+      builder.limit_to_sender_endpoint(
+        g_localhost_ip, mode == 1   ? source_port
+                        : mode == 2 ? other_port
+                                    : 0);
+    }
+    auto receiver = std::move(builder).bind();
+    ASSERT_EQ(
+      sendto(
+        sender.get(), payload.data(), payload.size(), 0,
+        reinterpret_cast<const sockaddr *>(&destination), sizeof(destination)),
+      static_cast<ssize_t>(payload.size()));
+    const auto received = receive_once(receiver, g_send_receive_timeout);
+    ASSERT_EQ(received.has_value(), mode != 2);
+    if (received) {
+      EXPECT_EQ(received->first, payload);
+    }
+  }
 }
 
 TEST(TestUdp, TestMoveable)
