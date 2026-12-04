@@ -297,14 +297,17 @@ private:
   /// @throws SocketError if poll fails
   void wait_writable(std::chrono::steady_clock::time_point deadline)
   {
-    // Round up so that a sub-millisecond remainder does not turn into a busy loop
-    const auto left =
-      std::chrono::ceil<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
-    const int timeout_ms = static_cast<int>(std::max<int64_t>(left.count(), 0));
-
     pollfd pfd{sock_fd_.get(), POLLOUT, 0};
     int status{-1};
     do {
+      // Recompute the remaining time on every attempt, so that repeated signals (EINTR) cannot
+      // extend the wait beyond the deadline. Round up so that a sub-millisecond remainder does not
+      // turn into a busy loop. Clamp at zero: a negative timeout would make poll() wait forever.
+      const auto left =
+        std::chrono::ceil<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+      const int timeout_ms = static_cast<int>(std::max<int64_t>(left.count(), 0));
+
+      pfd.revents = 0;
       status = poll(&pfd, 1, timeout_ms);
     } while (status == -1 && errno == EINTR);
 

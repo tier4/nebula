@@ -5,11 +5,13 @@
 #include <arpa/inet.h>
 #include <gtest/gtest.h>
 #include <netinet/in.h>
+#include <pthread.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
 #include <atomic>
 #include <chrono>
+#include <csignal>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -431,6 +433,45 @@ TEST(TestTcp, TestSendWithZeroTimeoutDoesNotWait)
   const auto start = std::chrono::steady_clock::now();
   EXPECT_THROW(sock.send(payload, 0ms), SendTimeoutError);
   EXPECT_LT(std::chrono::steady_clock::now() - start, 1000ms);
+}
+
+static void ignore_signal(int)
+{
+}
+
+TEST(TestTcp, TestSendTimeoutHoldsWhileSignalsKeepInterruptingTheWait)
+{
+  TcpNeverReadServer server(g_server_port);
+  auto sock = TcpSocket::Builder(g_localhost_ip, g_server_port).connect();
+  std::vector<uint8_t> payload(g_unsendable_size, 0x5A);
+
+  // Interrupt the waiting thread more often than the timeout lasts. Without SA_RESTART, poll() then
+  // fails with EINTR each time. The deadline must still end the call.
+  struct sigaction action{};
+  action.sa_handler = ignore_signal;
+  sigemptyset(&action.sa_mask);
+  struct sigaction previous{};
+  ASSERT_EQ(sigaction(SIGUSR1, &action, &previous), 0);
+
+  const pthread_t waiting_thread = pthread_self();
+  std::atomic_bool stop{false};
+  std::thread interrupter([&]() {
+    while (!stop) {
+      pthread_kill(waiting_thread, SIGUSR1);
+      std::this_thread::sleep_for(5ms);
+    }
+  });
+
+  const auto start = std::chrono::steady_clock::now();
+  EXPECT_THROW(sock.send(payload, 300ms), SendTimeoutError);
+  const auto elapsed = std::chrono::steady_clock::now() - start;
+
+  stop = true;
+  interrupter.join();
+  sigaction(SIGUSR1, &previous, nullptr);
+
+  EXPECT_GE(elapsed, 250ms);
+  EXPECT_LT(elapsed, 1500ms);
 }
 
 TEST(TestTcp, TestSendToResetConnectionIsNotATimeout)
