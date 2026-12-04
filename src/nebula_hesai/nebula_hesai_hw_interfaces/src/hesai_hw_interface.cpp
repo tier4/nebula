@@ -10,7 +10,9 @@
 #include "nebula_hesai_common/hesai_status.hpp"
 #include "nebula_hesai_hw_interfaces/hesai_cmd_response.hpp"
 
+#include <algorithm>
 #include <cassert>
+#include <chrono>
 #include <cstddef>
 #include <iostream>
 #include <memory>
@@ -23,7 +25,6 @@
 // #define WITH_DEBUG_STDOUT_HESAI_HW_INTERFACE
 
 #ifdef WITH_DEBUG_STDOUT_HESAI_HW_INTERFACE
-#include <chrono>
 #include <ctime>
 #endif
 
@@ -39,6 +40,17 @@ using nlohmann::json;
 
 namespace
 {
+// A PTC transaction ends early when the sensor stays silent: after g_ptc_max_empty_reads polls of
+// g_ptc_poll_interval each (about 1.2 s with the overhead of each poll), separately for the header
+// and the payload. The deadline below additionally bounds a transaction that keeps making progress
+// in tiny steps, or whose send does not complete. It exceeds the two silent phases together, so it
+// never ends a transaction that the empty-read limits alone would have waited for.
+constexpr int g_ptc_max_empty_reads = 100;
+constexpr std::chrono::milliseconds g_ptc_poll_interval{10};
+constexpr std::chrono::milliseconds g_ptc_transaction_deadline{3000};
+// The largest response seen is the AT128 calibration at about 47 kB; the rest is a few kB.
+constexpr size_t g_ptc_max_payload_bytes = 1024 * 1024;
+
 uint8_t effective_sensor_ptp_profile(const HesaiSensorConfiguration & config)
 {
   auto desired_profile = static_cast<uint8_t>(config.ptp_profile);
@@ -131,17 +143,31 @@ HesaiHwInterface::ptc_cmd_result_t HesaiHwInterface::send_receive(
   send_buf.emplace_back(len & 0xff);
   send_buf.insert(send_buf.end(), payload.begin(), payload.end());
 
+  const auto deadline = std::chrono::steady_clock::now() + g_ptc_transaction_deadline;
+  bool deadline_hit = false;
+  const auto remaining = [&deadline]() {
+    const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
+      deadline - std::chrono::steady_clock::now());
+    return std::max(left, std::chrono::milliseconds::zero());
+  };
+
   try {
-    tcp_socket_->send(send_buf);
+    tcp_socket_->send(send_buf, remaining());
 
     // Receive Header (8 bytes)
     std::vector<uint8_t> header_bytes;
     size_t bytes_received = 0;
     int retry_count = 0;
-    while (bytes_received < 8 && retry_count < 100) {
-      std::vector<uint8_t> chunk;
+    while (bytes_received < 8 && retry_count < g_ptc_max_empty_reads) {
+      const auto left = remaining();
+      if (left.count() <= 0) {
+        deadline_hit = true;
+        break;
+      }
 
-      chunk = tcp_socket_->receive(8 - bytes_received, std::chrono::milliseconds(10));
+      // A receive timeout of zero would block, hence the check above
+      std::vector<uint8_t> chunk =
+        tcp_socket_->receive(8 - bytes_received, std::min(g_ptc_poll_interval, left));
       if (chunk.empty()) {
         retry_count++;
         continue;
@@ -150,9 +176,16 @@ HesaiHwInterface::ptc_cmd_result_t HesaiHwInterface::send_receive(
       bytes_received += chunk.size();
     }
 
+    // A complete header is processed even if the deadline passed while receiving it
     if (header_bytes.size() < 8) {
       tcp_socket_.reset();
       return ptc_error_t{g_tcp_error_timeout, 0};
+    }
+
+    if (
+      header_bytes[0] != g_ptc_command_header_high || header_bytes[1] != g_ptc_command_header_low) {
+      tcp_socket_.reset();
+      return ptc_error_t{g_tcp_error_invalid_header, 0};
     }
 
     ptc_error_t error_code;
@@ -160,6 +193,11 @@ HesaiHwInterface::ptc_cmd_result_t HesaiHwInterface::send_receive(
 
     size_t payload_len =
       (header_bytes[4] << 24) | (header_bytes[5] << 16) | (header_bytes[6] << 8) | header_bytes[7];
+
+    if (payload_len > g_ptc_max_payload_bytes) {
+      tcp_socket_.reset();
+      return ptc_error_t{g_tcp_error_payload_too_large, 0};
+    }
 
     if (header_bytes[2] != command_id) {
       error_code.error_flags |= g_tcp_error_unrelated_response;
@@ -179,9 +217,15 @@ HesaiHwInterface::ptc_cmd_result_t HesaiHwInterface::send_receive(
     std::vector<uint8_t> recv_buf;
     bytes_received = 0;
     retry_count = 0;
-    while (bytes_received < payload_len && retry_count < 100) {  // 1000ms timeout approx
+    while (bytes_received < payload_len && retry_count < g_ptc_max_empty_reads) {
+      const auto left = remaining();
+      if (left.count() <= 0) {
+        deadline_hit = true;
+        break;
+      }
+
       std::vector<uint8_t> chunk =
-        tcp_socket_->receive(payload_len - bytes_received, std::chrono::milliseconds(10));
+        tcp_socket_->receive(payload_len - bytes_received, std::min(g_ptc_poll_interval, left));
       if (chunk.empty()) {
         retry_count++;
         continue;
@@ -190,10 +234,10 @@ HesaiHwInterface::ptc_cmd_result_t HesaiHwInterface::send_receive(
       bytes_received += chunk.size();
     }
 
-    // Check payload completeness?
+    // Check payload completeness
     if (bytes_received < payload_len) {
       tcp_socket_.reset();
-      return ptc_error_t{g_tcp_error_incomplete_response, 0};
+      return ptc_error_t{deadline_hit ? g_tcp_error_timeout : g_tcp_error_incomplete_response, 0};
     }
 
     if (!error_code.ok()) {
@@ -203,6 +247,9 @@ HesaiHwInterface::ptc_cmd_result_t HesaiHwInterface::send_receive(
       return error_code;
     }
     return recv_buf;
+  } catch (const connections::SendTimeoutError &) {
+    tcp_socket_.reset();
+    return ptc_error_t{g_tcp_error_timeout, 0};
   } catch (const connections::SocketError &) {
     // If socket failed, reset it so next call tries to reconnect
     tcp_socket_.reset();
@@ -1332,6 +1379,8 @@ std::string HesaiHwInterface::pretty_print_ptc_error(ptc_error_t error_code)
   if (error_code.error_flags & g_tcp_error_unexpected_payload) s += "Unexpected payload; ";
   if (error_code.error_flags & g_tcp_error_timeout) s += "Timeout; ";
   if (error_code.error_flags & g_tcp_error_incomplete_response) s += "Incomplete response; ";
+  if (error_code.error_flags & g_tcp_error_invalid_header) s += "Invalid header; ";
+  if (error_code.error_flags & g_tcp_error_payload_too_large) s += "Payload too large; ";
   if (error_code.ptc_error_code)
     s += "PTC Error Code: " + std::to_string(error_code.ptc_error_code);
   return s;

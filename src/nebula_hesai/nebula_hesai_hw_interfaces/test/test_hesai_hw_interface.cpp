@@ -11,8 +11,10 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -120,7 +122,40 @@ public:
   uint16_t get_tcp_port() const { return tcp_port_; }
   uint16_t get_http_port() const { return http_port_; }
 
+  enum class Misbehavior {
+    kDelayResponse,    ///< Wait `delay`, then answer normally
+    kBadMagic,         ///< Answer with a header that does not start with the PTC magic bytes
+    kOversizedLength,  ///< Answer with a header announcing a payload far larger than any response
+    kStallPayload,     ///< Send the header and half of the payload, then nothing more
+    kTrickleResponse,  ///< Send the response one byte at a time, `delay` apart
+  };
+
+  /// @brief Make the mock answer the next request for @p command_id in the given way.
+  void inject(
+    uint8_t command_id, Misbehavior kind,
+    std::chrono::milliseconds delay = std::chrono::milliseconds::zero())
+  {
+    std::lock_guard lock(misbehavior_mutex_);
+    misbehaviors_[command_id] = {kind, delay};
+  }
+
 private:
+  struct InjectedMisbehavior
+  {
+    Misbehavior kind;
+    std::chrono::milliseconds delay;
+  };
+
+  std::optional<InjectedMisbehavior> take_misbehavior(uint8_t command_id)
+  {
+    std::lock_guard lock(misbehavior_mutex_);
+    auto it = misbehaviors_.find(command_id);
+    if (it == misbehaviors_.end()) return std::nullopt;
+    auto misbehavior = it->second;
+    misbehaviors_.erase(it);
+    return misbehavior;
+  }
+
   void handle_tcp_client(int client)
   {
     while (running_) {
@@ -189,6 +224,36 @@ private:
         std::copy(response_payload.begin(), response_payload.end(), response.begin() + 8);
       }
 
+      if (const auto misbehavior = take_misbehavior(command_id)) {
+        using nebula::drivers::g_ptc_command_header_high;
+        switch (misbehavior->kind) {
+          case Misbehavior::kDelayResponse:
+            std::this_thread::sleep_for(misbehavior->delay);
+            break;
+          case Misbehavior::kBadMagic:
+            response[0] = static_cast<uint8_t>(~g_ptc_command_header_high);
+            break;
+          case Misbehavior::kOversizedLength:
+            response.resize(8);
+            response[4] = 0x10;  // 256 MiB
+            response[5] = response[6] = response[7] = 0;
+            break;
+          case Misbehavior::kStallPayload:
+            // Announce more payload than is sent
+            response.resize(8 + 100, 0);
+            response[4] = response[5] = response[6] = 0;
+            response[7] = 100;
+            send(client, response.data(), 8 + 50, MSG_NOSIGNAL);
+            continue;
+          case Misbehavior::kTrickleResponse:
+            for (const uint8_t byte : response) {
+              if (!running_ || send(client, &byte, 1, MSG_NOSIGNAL) != 1) break;
+              std::this_thread::sleep_for(misbehavior->delay);
+            }
+            continue;
+        }
+      }
+
       send(client, response.data(), response.size(), 0);
     }
   }
@@ -219,6 +284,8 @@ private:
   std::atomic_bool running_;
   std::thread tcp_thread_;
   std::thread http_thread_;
+  std::mutex misbehavior_mutex_;
+  std::map<uint8_t, InjectedMisbehavior> misbehaviors_;
 };
 
 class MockHesaiCalibration : public nebula::drivers::HesaiCalibrationConfigurationBase
@@ -497,6 +564,118 @@ TEST_F(TestHesaiHwInterface, TestCheckAndSetLidarRange)
   MockHesaiCalibration calib;
   // This will call the getter, calculate FoV, and then call set_lidar_range
   EXPECT_EQ(hw_interface_->check_and_set_lidar_range(calib), nebula::Status::OK);
+}
+
+/// Calls a PTC command through the interface and records how it failed and how long it took
+class PtcTransactionTest : public TestHesaiHwInterface
+{
+protected:
+  struct Outcome
+  {
+    std::string error;  ///< Empty if the call succeeded
+    std::string calibration;
+    std::chrono::milliseconds elapsed;
+  };
+
+  Outcome get_calibration()
+  {
+    Outcome outcome;
+    const auto start = std::chrono::steady_clock::now();
+    try {
+      outcome.calibration = hw_interface_->get_lidar_calibration_string();
+    } catch (const std::runtime_error & e) {
+      outcome.error = e.what();
+    }
+    outcome.elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+      std::chrono::steady_clock::now() - start);
+    return outcome;
+  }
+
+  void expect_recovers()
+  {
+    // A failed transaction drops the connection; the next command reconnects
+    const auto outcome = get_calibration();
+    EXPECT_EQ(outcome.error, "");
+    EXPECT_EQ(outcome.calibration, "mock_calibration_data");
+  }
+};
+
+using Misbehavior = MockHesaiSensor::Misbehavior;
+using std::chrono_literals::operator""ms;
+
+TEST_F(PtcTransactionTest, LateHeaderIsAccepted)
+{
+  // Slower than a typical response, but well within what the sensor is given
+  mock_sensor_->inject(
+    nebula::drivers::g_ptc_command_get_lidar_calibration, Misbehavior::kDelayResponse, 300ms);
+
+  const auto outcome = get_calibration();
+  EXPECT_EQ(outcome.error, "");
+  EXPECT_EQ(outcome.calibration, "mock_calibration_data");
+  EXPECT_GE(outcome.elapsed, 300ms);
+}
+
+TEST_F(PtcTransactionTest, SilentSensorTimesOut)
+{
+  mock_sensor_->inject(
+    nebula::drivers::g_ptc_command_get_lidar_calibration, Misbehavior::kDelayResponse, 1800ms);
+
+  const auto outcome = get_calibration();
+  EXPECT_NE(outcome.error.find("Timeout"), std::string::npos) << outcome.error;
+  EXPECT_LT(outcome.elapsed, 1700ms);
+  expect_recovers();
+}
+
+TEST_F(PtcTransactionTest, BadMagicIsAnInvalidHeaderNotATimeout)
+{
+  mock_sensor_->inject(
+    nebula::drivers::g_ptc_command_get_lidar_calibration, Misbehavior::kBadMagic);
+
+  const auto outcome = get_calibration();
+  EXPECT_NE(outcome.error.find("Invalid header"), std::string::npos) << outcome.error;
+  EXPECT_EQ(outcome.error.find("Timeout"), std::string::npos) << outcome.error;
+  EXPECT_LT(outcome.elapsed, 500ms);
+  expect_recovers();
+}
+
+TEST_F(PtcTransactionTest, OversizedLengthIsRejectedWithoutWaiting)
+{
+  mock_sensor_->inject(
+    nebula::drivers::g_ptc_command_get_lidar_calibration, Misbehavior::kOversizedLength);
+
+  const auto outcome = get_calibration();
+  EXPECT_NE(outcome.error.find("Payload too large"), std::string::npos) << outcome.error;
+  EXPECT_EQ(outcome.error.find("Timeout"), std::string::npos) << outcome.error;
+  EXPECT_LT(outcome.elapsed, 500ms);
+  expect_recovers();
+}
+
+TEST_F(PtcTransactionTest, StalledPayloadIsAnIncompleteResponse)
+{
+  mock_sensor_->inject(
+    nebula::drivers::g_ptc_command_get_lidar_calibration, Misbehavior::kStallPayload);
+
+  const auto outcome = get_calibration();
+  EXPECT_NE(outcome.error.find("Incomplete response"), std::string::npos) << outcome.error;
+  EXPECT_LT(outcome.elapsed, 2500ms);
+  expect_recovers();
+}
+
+TEST_F(PtcTransactionTest, TrickledResponseEndsAtTheDeadline)
+{
+  // The sensor keeps sending, so the silence limits never trigger. Only the deadline ends this. The
+  // inventory response is 2 kB, which at this rate takes about 10 s.
+  mock_sensor_->inject(
+    nebula::drivers::g_ptc_command_get_inventory_info, Misbehavior::kTrickleResponse, 5ms);
+
+  const auto start = std::chrono::steady_clock::now();
+  EXPECT_THROW(hw_interface_->get_inventory(), std::runtime_error);
+  const auto elapsed =
+    std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
+
+  EXPECT_GE(elapsed, 2500ms);
+  EXPECT_LT(elapsed, 5000ms);
+  expect_recovers();
 }
 
 int main(int argc, char * argv[])
