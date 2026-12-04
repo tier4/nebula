@@ -292,9 +292,9 @@ public:
   TcpSocket & operator=(TcpSocket &&) = delete;
 
 private:
-  /// @brief Wait until the socket can accept data, or until @p deadline.
+  /// @brief Wait until the socket can accept data or has failed, or until @p deadline.
   /// @throws SendTimeoutError if the deadline passes first
-  /// @throws SocketError if the connection failed or was closed by the peer
+  /// @throws SocketError if poll fails
   void wait_writable(std::chrono::steady_clock::time_point deadline)
   {
     // Round up so that a sub-millisecond remainder does not turn into a busy loop
@@ -310,15 +310,8 @@ private:
 
     if (status == -1) throw SocketError(errno);
     if (status == 0) throw SendTimeoutError();
-    if (pfd.revents & POLLOUT) return;
-
-    // POLLERR, POLLHUP or POLLNVAL without POLLOUT: this is a failed connection, not a timeout
-    int so_error = 0;
-    socklen_t len = sizeof(so_error);
-    if (getsockopt(sock_fd_.get(), SOL_SOCKET, SO_ERROR, &so_error, &len) == 0 && so_error != 0) {
-      throw SocketError(so_error);
-    }
-    throw SocketError("Connection closed");
+    // Writable, or in an error state (POLLERR, POLLHUP, POLLNVAL). In the latter case the following
+    // ::send() fails and reports the real error through errno, so it is not mistaken for a timeout.
   }
 
   std::vector<uint8_t> receive_impl(size_t n, std::chrono::milliseconds timeout)
