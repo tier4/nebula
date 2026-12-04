@@ -44,6 +44,7 @@
 #include <boost/property_tree/json_parser.hpp>
 #include <boost/property_tree/ptree.hpp>
 
+#include <chrono>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -330,6 +331,20 @@ public:
    */
   [[nodiscard]] Status check_and_set_lidar_range(
     const HesaiCalibrationConfigurationBase & calibration);
+
+  /**
+   * @brief Like check_and_set_lidar_range(), but retries when the PTC exchange fails (an
+   * exception). A non-OK status, such as an unsupported sensor model, would not change on a retry
+   * and is reported at once.
+   *
+   * @param calibration The calibration file of the sensor
+   * @param max_attempts Maximum number of attempts, at least one is always made
+   * @param retry_delay Wait between two consecutive attempts
+   * @throws std::runtime_error if the status is not OK, or if every attempt failed
+   */
+  void check_and_set_lidar_range_with_retry(
+    const HesaiCalibrationConfigurationBase & calibration, int max_attempts,
+    std::chrono::milliseconds retry_delay);
 
   Status set_clock_source(int clock_source);
 

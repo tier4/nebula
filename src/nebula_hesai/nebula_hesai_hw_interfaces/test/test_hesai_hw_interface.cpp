@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -121,6 +122,13 @@ public:
   uint16_t get_tcp_port() const { return tcp_port_; }
   uint16_t get_http_port() const { return http_port_; }
 
+  /// @brief How many requests for @p command_id the mock has received so far.
+  int request_count(uint8_t command_id)
+  {
+    std::lock_guard lock(request_counts_mutex_);
+    return request_counts_[command_id];
+  }
+
   /// @brief Answer the next @p count requests for @p command_id with a PTC error code.
   void fail_next(uint8_t command_id, int count)
   {
@@ -155,6 +163,10 @@ private:
       if (read(client, header.data(), 8) != 8) break;
 
       uint8_t command_id = header[2];
+      {
+        std::lock_guard lock(request_counts_mutex_);
+        ++request_counts_[command_id];
+      }
       uint32_t payload_len = (header[4] << 24) | (header[5] << 16) | (header[6] << 8) | header[7];
 
       std::vector<uint8_t> payload(payload_len);
@@ -245,6 +257,8 @@ private:
   std::thread http_thread_;
   std::mutex failures_mutex_;
   std::map<uint8_t, int> remaining_failures_;
+  std::mutex request_counts_mutex_;
+  std::map<uint8_t, int> request_counts_;
 };
 
 class MockHesaiCalibration : public nebula::drivers::HesaiCalibrationConfigurationBase
@@ -542,6 +556,111 @@ TEST_F(TestHesaiHwInterface, TestCheckAndSetLidarRangePtcError)
   EXPECT_THROW(
     static_cast<void>(hw_interface_->check_and_set_lidar_range(calib)), std::runtime_error);
   EXPECT_EQ(hw_interface_->check_and_set_lidar_range(calib), nebula::Status::OK);
+}
+
+using std::chrono_literals::operator""ms;
+
+/// Switches the sensor model of the fixture and provides a calibration
+class TestHesaiHwInterfaceFovRetry : public TestHesaiHwInterface
+{
+protected:
+  void use_model(nebula::drivers::SensorModel model)
+  {
+    auto config = std::make_shared<nebula::drivers::HesaiSensorConfiguration>();
+    config->sensor_model = model;
+    config->sensor_ip = "127.0.0.1";
+    config->host_ip = "127.0.0.1";
+    config->data_port = 2368;
+    hw_interface_->set_sensor_configuration(config);
+    hw_interface_->set_target_model(config->sensor_model);
+  }
+
+  int fov_writes()
+  {
+    return mock_sensor_->request_count(nebula::drivers::g_ptc_command_set_lidar_range);
+  }
+
+  static std::string error_of(const std::function<void()> & operation)
+  {
+    try {
+      operation();
+    } catch (const std::runtime_error & e) {
+      return e.what();
+    }
+    return "";
+  }
+
+  MockHesaiCalibration calibration_;
+};
+
+TEST_F(TestHesaiHwInterfaceFovRetry, SucceedsWithoutRetryWhenSensorAnswers)
+{
+  use_model(nebula::drivers::SensorModel::HESAI_PANDARXT32);
+
+  EXPECT_NO_THROW(hw_interface_->check_and_set_lidar_range_with_retry(calibration_, 3, 10ms));
+  EXPECT_EQ(fov_writes(), 1);
+}
+
+TEST_F(TestHesaiHwInterfaceFovRetry, RetriesAfterAFailedExchange)
+{
+  use_model(nebula::drivers::SensorModel::HESAI_PANDARXT32);
+  mock_sensor_->fail_next(nebula::drivers::g_ptc_command_set_lidar_range, 2);
+
+  EXPECT_NO_THROW(hw_interface_->check_and_set_lidar_range_with_retry(calibration_, 3, 10ms));
+  EXPECT_EQ(fov_writes(), 3);
+}
+
+TEST_F(TestHesaiHwInterfaceFovRetry, WaitsBetweenAttemptsButNotAfterTheLast)
+{
+  use_model(nebula::drivers::SensorModel::HESAI_PANDARXT32);
+  mock_sensor_->fail_next(nebula::drivers::g_ptc_command_set_lidar_range, 3);
+
+  const auto start = std::chrono::steady_clock::now();
+  const auto error = error_of(
+    [&]() { hw_interface_->check_and_set_lidar_range_with_retry(calibration_, 3, 200ms); });
+  const auto elapsed = std::chrono::steady_clock::now() - start;
+
+  EXPECT_EQ(error, "Could not set sensor FoV after 3 attempt(s)");
+  EXPECT_EQ(fov_writes(), 3);
+  // Two waits for three attempts. A wait after the last attempt would add a third.
+  EXPECT_GE(elapsed, 400ms);
+  EXPECT_LT(elapsed, 600ms);
+}
+
+TEST_F(TestHesaiHwInterfaceFovRetry, SingleAttemptDoesNotRetry)
+{
+  use_model(nebula::drivers::SensorModel::HESAI_PANDARXT32);
+  mock_sensor_->fail_next(nebula::drivers::g_ptc_command_set_lidar_range, 1);
+
+  const auto error =
+    error_of([&]() { hw_interface_->check_and_set_lidar_range_with_retry(calibration_, 1, 10ms); });
+
+  EXPECT_EQ(error, "Could not set sensor FoV after 1 attempt(s)");
+  EXPECT_EQ(fov_writes(), 1);
+}
+
+TEST_F(TestHesaiHwInterfaceFovRetry, AlwaysMakesOneAttempt)
+{
+  use_model(nebula::drivers::SensorModel::HESAI_PANDARXT32);
+
+  EXPECT_NO_THROW(hw_interface_->check_and_set_lidar_range_with_retry(calibration_, 0, 10ms));
+  EXPECT_EQ(fov_writes(), 1);
+}
+
+TEST_F(TestHesaiHwInterfaceFovRetry, UnsupportedModelIsReportedWithoutRetry)
+{
+  use_model(nebula::drivers::SensorModel::HESAI_PANDARAT128);
+
+  const auto start = std::chrono::steady_clock::now();
+  const auto error = error_of(
+    [&]() { hw_interface_->check_and_set_lidar_range_with_retry(calibration_, 3, 500ms); });
+  const auto elapsed = std::chrono::steady_clock::now() - start;
+
+  // A status such as this does not change on a retry, so there is no retry and no wait
+  EXPECT_EQ(error.rfind("Could not set sensor FoV: ", 0), 0u) << error;
+  EXPECT_EQ(error.find("attempt"), std::string::npos) << error;
+  EXPECT_EQ(fov_writes(), 0);
+  EXPECT_LT(elapsed, 400ms);
 }
 
 int main(int argc, char * argv[])
