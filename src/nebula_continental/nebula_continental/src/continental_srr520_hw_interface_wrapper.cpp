@@ -24,7 +24,6 @@
 #include <memory>
 #include <string>
 #include <type_traits>
-#include <utility>
 
 namespace nebula::ros
 {
@@ -32,24 +31,12 @@ namespace
 {
 // message_filters::Subscriber::subscribe() takes only rmw_qos_profile_t on Humble and Jazzy, and
 // only rclcpp::QoS on Lyrical.
-template <typename SubscriberT, typename = void>
-struct AcceptsRclcppQos : std::false_type
-{
-};
-
-template <typename SubscriberT>
-struct AcceptsRclcppQos<
-  SubscriberT, std::void_t<decltype(std::declval<SubscriberT &>().subscribe(
-                 std::declval<rclcpp::Node *>(), std::declval<const std::string &>(),
-                 std::declval<const rclcpp::QoS &>()))> > : std::true_type
-{
-};
-
 template <typename SubscriberT>
 void subscribe_with_qos(
   SubscriberT & subscriber, rclcpp::Node * node, const std::string & topic, const rclcpp::QoS & qos)
 {
-  if constexpr (AcceptsRclcppQos<SubscriberT>::value) {
+  auto accepts_qos = [](auto & s) -> decltype(s.subscribe(node, topic, qos)) {};
+  if constexpr (std::is_invocable_v<decltype(accepts_qos), SubscriberT &>) {
     subscriber.subscribe(node, topic, qos);
   } else {
     subscriber.subscribe(node, topic, qos.get_rmw_qos_profile());
