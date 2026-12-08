@@ -20,7 +20,6 @@
 #include <nebula_core_ros/rclcpp_logger.hpp>
 #include <rclcpp/serialization.hpp>
 #include <rclcpp/serialized_message.hpp>
-#include <rcpputils/filesystem_helper.hpp>
 #include <rosbag2_cpp/reader.hpp>
 #include <rosbag2_cpp/readers/sequential_reader.hpp>
 #include <rosbag2_cpp/writer.hpp>
@@ -162,8 +161,8 @@ void ContinentalRosDecoderTest::detection_list_callback(
   std::stringstream detection_path;
   detection_path << msg->header.stamp.sec << "_" << msg->header.stamp.nanosec << "_detection.yaml";
 
-  auto gt_path = rcpputils::fs::path(bag_path_).parent_path() / detection_path.str();
-  ASSERT_TRUE(gt_path.exists());
+  auto gt_path = std::filesystem::path(bag_path_).parent_path() / detection_path.str();
+  ASSERT_TRUE(std::filesystem::exists(gt_path));
 
   check_result(msg_as_string, gt_path.string());
 }
@@ -181,8 +180,8 @@ void ContinentalRosDecoderTest::object_list_callback(
   std::stringstream detection_path;
   detection_path << msg->header.stamp.sec << "_" << msg->header.stamp.nanosec << "_object.yaml";
 
-  auto gt_path = rcpputils::fs::path(bag_path_).parent_path() / detection_path.str();
-  ASSERT_TRUE(gt_path.exists());
+  auto gt_path = std::filesystem::path(bag_path_).parent_path() / detection_path.str();
+  ASSERT_TRUE(std::filesystem::exists(gt_path));
 
   check_result(msg_as_string, gt_path.string());
 }
@@ -203,7 +202,7 @@ void ContinentalRosDecoderTest::read_bag()
   }
   target_topic_name = std::regex_replace(target_topic_name, std::regex("/"), "_");
 
-  rcpputils::fs::path bag_dir(bag_path_);
+  std::filesystem::path bag_dir(bag_path_);
 
   storage_options.uri = bag_path_;
   storage_options.storage_id = storage_id_;

@@ -21,12 +21,12 @@
 #include <nebula_hesai_common/hesai_common.hpp>
 #include <rclcpp/serialization.hpp>
 #include <rclcpp/serialized_message.hpp>
-#include <rcpputils/filesystem_helper.hpp>
 #include <rosbag2_cpp/reader.hpp>
 #include <rosbag2_cpp/readers/sequential_reader.hpp>
 #include <rosbag2_cpp/writers/sequential_writer.hpp>
 #include <rosbag2_storage/storage_options.hpp>
 
+#include <filesystem>
 #include <iostream>
 #include <memory>
 #include <regex>
@@ -209,14 +209,14 @@ Status HesaiRosOfflineExtractBag::read_bag()
   std::cout << skip_num_ << std::endl;
   std::cout << only_xyz_ << std::endl;
 
-  rcpputils::fs::path o_dir(out_path_);
+  std::filesystem::path o_dir(out_path_);
   auto input_topic_name = input_topic_;
   if (input_topic_name.substr(0, 1) == "/") {
     input_topic_name = input_topic_name.substr(1);
   }
   input_topic_name = std::regex_replace(input_topic_name, std::regex("/"), "_");
-  o_dir = o_dir / rcpputils::fs::path(input_topic_name);
-  if (rcpputils::fs::create_directories(o_dir)) {
+  o_dir = o_dir / std::filesystem::path(input_topic_name);
+  if (std::filesystem::create_directories(o_dir)) {
     std::cout << "created: " << o_dir << std::endl;
   }
 
