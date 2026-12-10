@@ -15,16 +15,13 @@ target_include_directories(
   PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
          $<INSTALL_INTERFACE:include>)
 
-ament_target_dependencies(
+target_link_libraries(
   nebula_continental_hw_interfaces
   PUBLIC
-
-  nebula_msgs
-
-
-  nebula_core_common
-  nebula_continental_common
-  nebula_core_hw_interfaces)
+  nebula_msgs::nebula_msgs
+  nebula_core_common::nebula_core_common
+  nebula_continental_common::nebula_continental_common
+  nebula_core_hw_interfaces::nebula_core_hw_interfaces)
 
 install(TARGETS nebula_continental_hw_interfaces
         EXPORT export_nebula_continental_hw_interfaces)
@@ -55,12 +52,11 @@ if(BUILD_TESTING)
     test_ars548_hw_interface
     nebula_continental_hw_interfaces
   )
-  ament_target_dependencies(
+  target_link_libraries(
     test_ars548_hw_interface
-    nebula_core_common
-    nebula_continental_common
-    nebula_core_hw_interfaces
-  )
+    nebula_core_common::nebula_core_common
+    nebula_continental_common::nebula_continental_common
+    nebula_core_hw_interfaces::nebula_core_hw_interfaces)
 
   ament_add_gtest(
     test_srr520_hw_interface
@@ -74,10 +70,9 @@ if(BUILD_TESTING)
     test_srr520_hw_interface
     nebula_continental_hw_interfaces
   )
-  ament_target_dependencies(
+  target_link_libraries(
     test_srr520_hw_interface
-    nebula_core_common
-    nebula_continental_common
-    nebula_core_hw_interfaces
-  )
+    nebula_core_common::nebula_core_common
+    nebula_continental_common::nebula_continental_common
+    nebula_core_hw_interfaces::nebula_core_hw_interfaces)
 endif()

@@ -21,7 +21,12 @@ target_link_libraries(
           nebula_hesai_decoders::nebula_hesai_decoders
           rclcpp::rclcpp)
 
-ament_target_dependencies(_hesai_pybind PUBLIC nebula_msgs pandar_msgs sensor_msgs)
+target_link_libraries(
+  _hesai_pybind
+  PUBLIC
+  nebula_msgs::nebula_msgs
+  pandar_msgs::pandar_msgs
+  sensor_msgs::sensor_msgs)
 
 ament_get_python_install_dir(python_install_dir)
 install(TARGETS _hesai_pybind
