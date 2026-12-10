@@ -25,9 +25,9 @@ target_link_libraries(
 target_link_libraries(
   nebula_continental_decoders
   PUBLIC
-  ${continental_msgs_TARGETS}
-  ${diagnostic_msgs_TARGETS}
-  ${nebula_msgs_TARGETS})
+  continental_msgs::continental_msgs
+  diagnostic_msgs::diagnostic_msgs
+  nebula_msgs::nebula_msgs)
 
 install(TARGETS nebula_continental_decoders
         EXPORT export_nebula_continental_decoders)

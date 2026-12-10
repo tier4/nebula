@@ -14,9 +14,9 @@ target_include_directories(
 target_link_libraries(
   nebula_sample_hw_interfaces
   PUBLIC
-  ${nebula_core_common_TARGETS}
-  ${nebula_sample_common_TARGETS}
-  ${nebula_core_hw_interfaces_TARGETS})
+  nebula_core_common::nebula_core_common
+  nebula_sample_common::nebula_sample_common
+  nebula_core_hw_interfaces::nebula_core_hw_interfaces)
 
 install(TARGETS nebula_sample_hw_interfaces
         EXPORT export_nebula_sample_hw_interfaces)

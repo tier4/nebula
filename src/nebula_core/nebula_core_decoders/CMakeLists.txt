@@ -19,7 +19,7 @@ target_link_libraries(nebula_core_decoders INTERFACE PNG::PNG Eigen3::Eigen
 target_link_libraries(
   nebula_core_decoders
   INTERFACE
-  ${nebula_core_common_TARGETS})
+  nebula_core_common::nebula_core_common)
 
 install(TARGETS nebula_core_decoders EXPORT export_nebula_core_decoders)
 install(DIRECTORY include/${PROJECT_NAME}/ DESTINATION include/${PROJECT_NAME})

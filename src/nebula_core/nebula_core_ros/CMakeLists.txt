@@ -34,7 +34,7 @@ target_link_libraries(
   nebula_core_ros PUBLIC rclcpp::rclcpp nebula_core_common::nebula_core_common
                          rosbag2_storage::rosbag2_storage Boost::headers)
 
-target_link_libraries(nebula_core_ros PUBLIC ${sensor_msgs_TARGETS})
+target_link_libraries(nebula_core_ros PUBLIC sensor_msgs::sensor_msgs)
 
 install(
   TARGETS nebula_core_ros

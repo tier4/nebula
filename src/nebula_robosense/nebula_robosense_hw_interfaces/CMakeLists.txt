@@ -15,10 +15,10 @@ target_include_directories(
 target_link_libraries(
   nebula_robosense_hw_interfaces
   PUBLIC
-  ${robosense_msgs_TARGETS}
-  ${nebula_core_common_TARGETS}
-  ${nebula_robosense_common_TARGETS}
-  ${nebula_core_hw_interfaces_TARGETS})
+  robosense_msgs::robosense_msgs
+  nebula_core_common::nebula_core_common
+  nebula_robosense_common::nebula_robosense_common
+  nebula_core_hw_interfaces::nebula_core_hw_interfaces)
 
 install(TARGETS nebula_robosense_hw_interfaces
         EXPORT export_nebula_robosense_hw_interfaces)
@@ -56,7 +56,7 @@ if(BUILD_TESTING)
   )
   target_link_libraries(
     test_robosense_hw_interface
-    ${nebula_core_common_TARGETS}
-    ${nebula_robosense_common_TARGETS}
-    ${nebula_core_hw_interfaces_TARGETS})
+    nebula_core_common::nebula_core_common
+    nebula_robosense_common::nebula_robosense_common
+    nebula_core_hw_interfaces::nebula_core_hw_interfaces)
 endif()

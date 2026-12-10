@@ -17,9 +17,9 @@ target_link_libraries(nebula_hesai_hw_interfaces PUBLIC Boost::headers)
 target_link_libraries(
   nebula_hesai_hw_interfaces
   PUBLIC
-  ${nebula_core_common_TARGETS}
-  ${nebula_hesai_common_TARGETS}
-  ${nebula_core_hw_interfaces_TARGETS})
+  nebula_core_common::nebula_core_common
+  nebula_hesai_common::nebula_hesai_common
+  nebula_core_hw_interfaces::nebula_core_hw_interfaces)
 
 install(TARGETS nebula_hesai_hw_interfaces
         EXPORT export_nebula_hesai_hw_interfaces)
@@ -52,7 +52,7 @@ if(BUILD_TESTING)
   )
   target_link_libraries(
     test_hesai_hw_interface
-    ${nebula_core_common_TARGETS}
-    ${nebula_hesai_common_TARGETS}
-    ${nebula_core_hw_interfaces_TARGETS})
+    nebula_core_common::nebula_core_common
+    nebula_hesai_common::nebula_hesai_common
+    nebula_core_hw_interfaces::nebula_core_hw_interfaces)
 endif()

@@ -24,9 +24,9 @@ target_link_libraries(
 target_link_libraries(
   _hesai_pybind
   PUBLIC
-  ${nebula_msgs_TARGETS}
-  ${pandar_msgs_TARGETS}
-  ${sensor_msgs_TARGETS})
+  nebula_msgs::nebula_msgs
+  pandar_msgs::pandar_msgs
+  sensor_msgs::sensor_msgs)
 
 ament_get_python_install_dir(python_install_dir)
 install(TARGETS _hesai_pybind

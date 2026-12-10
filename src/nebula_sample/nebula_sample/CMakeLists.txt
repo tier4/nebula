@@ -23,12 +23,12 @@ target_link_libraries(
 target_link_libraries(
   sample_ros_wrapper
   PUBLIC
-  ${diagnostic_msgs_TARGETS}
-  ${nebula_msgs_TARGETS}
-  ${rclcpp_TARGETS}
-  ${rclcpp_components_TARGETS}
-  ${sensor_msgs_TARGETS}
-  ${std_msgs_TARGETS})
+  diagnostic_msgs::diagnostic_msgs
+  nebula_msgs::nebula_msgs
+  rclcpp::rclcpp
+  rclcpp_components::component
+  sensor_msgs::sensor_msgs
+  std_msgs::std_msgs)
 
 rclcpp_components_register_node(sample_ros_wrapper PLUGIN "nebula::ros::SampleRosWrapper"
                                 EXECUTABLE sample_ros_wrapper_node)

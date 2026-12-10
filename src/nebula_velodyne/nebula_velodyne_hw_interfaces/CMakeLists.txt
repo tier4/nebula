@@ -17,9 +17,9 @@ target_link_libraries(nebula_velodyne_hw_interfaces PUBLIC Boost::headers)
 target_link_libraries(
   nebula_velodyne_hw_interfaces
   PUBLIC
-  ${nebula_core_common_TARGETS}
-  ${nebula_velodyne_common_TARGETS}
-  ${nebula_core_hw_interfaces_TARGETS})
+  nebula_core_common::nebula_core_common
+  nebula_velodyne_common::nebula_velodyne_common
+  nebula_core_hw_interfaces::nebula_core_hw_interfaces)
 
 install(TARGETS nebula_velodyne_hw_interfaces
         EXPORT export_nebula_velodyne_hw_interfaces)
@@ -52,7 +52,7 @@ if(BUILD_TESTING)
   )
   target_link_libraries(
     test_velodyne_hw_interface
-    ${nebula_core_common_TARGETS}
-    ${nebula_velodyne_common_TARGETS}
-    ${nebula_core_hw_interfaces_TARGETS})
+    nebula_core_common::nebula_core_common
+    nebula_velodyne_common::nebula_velodyne_common
+    nebula_core_hw_interfaces::nebula_core_hw_interfaces)
 endif()

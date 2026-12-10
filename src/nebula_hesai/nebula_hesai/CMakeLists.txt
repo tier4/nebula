@@ -39,13 +39,13 @@ target_link_libraries(
 target_link_libraries(
   hesai_ros_wrapper
   PUBLIC
-  ${autoware_internal_debug_msgs_TARGETS}
-  ${diagnostic_msgs_TARGETS}
-  ${nebula_msgs_TARGETS}
-  ${pandar_msgs_TARGETS}
-  ${sensor_msgs_TARGETS}
-  ${sync_tooling_msgs_TARGETS}
-  ${rclcpp_components_TARGETS})
+  autoware_internal_debug_msgs::autoware_internal_debug_msgs
+  diagnostic_msgs::diagnostic_msgs
+  nebula_msgs::nebula_msgs
+  pandar_msgs::pandar_msgs
+  sensor_msgs::sensor_msgs
+  sync_tooling_msgs::sync_tooling_msgs
+  rclcpp_components::component)
 
 # autoware_utils_debug exports CMake targets only in its newer versions
 if(autoware_utils_debug_TARGETS)
@@ -58,7 +58,7 @@ endif()
 
 if("$ENV{ENABLE_AGNOCAST}")
   message(STATUS "Agnocast support is enabled")
-  target_link_libraries(hesai_ros_wrapper PUBLIC ${agnocastlib_TARGETS})
+  target_link_libraries(hesai_ros_wrapper PUBLIC agnocastlib::agnocast)
   # Used only by nebula_core_ros/cie_thread_factory.hpp, whose Agnocast branch
   # is compiled into this package's translation units; not part of the exported
   # interface.
@@ -122,7 +122,7 @@ if(BUILD_TESTING)
             rosbag2_cpp::rosbag2_cpp
             diagnostic_updater::diagnostic_updater
             nebula_hesai_decoders::nebula_hesai_decoders)
-  target_link_libraries(hesai_ros_decoder_test PUBLIC ${pandar_msgs_TARGETS})
+  target_link_libraries(hesai_ros_decoder_test PUBLIC pandar_msgs::pandar_msgs)
 
   ament_add_gtest(hesai_ros_decoder_test_main
                   tests/hesai_ros_decoder_test_main.cpp)
