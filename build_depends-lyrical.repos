@@ -1,0 +1,22 @@
+repositories:
+  sync_tooling_msgs:
+    type: git
+    url: https://github.com/tier4/sync_tooling_msgs.git
+    version: main
+
+  # TODO(TIER IV): Lyrical has no binary of autoware_utils_debug yet. Its build farm job needs
+  # the autoware_msgs packages, which have no binaries either, and the released version (1.4.2)
+  # does not link there. Remove these three once `ros-lyrical-autoware-utils-debug` is
+  # installable.
+  autoware_utils:
+    type: git
+    url: https://github.com/autowarefoundation/autoware_utils.git
+    version: 1.11.0
+  autoware_internal_msgs:
+    type: git
+    url: https://github.com/autowarefoundation/autoware_internal_msgs.git
+    version: 1.16.0
+  autoware_msgs:
+    type: git
+    url: https://github.com/autowarefoundation/autoware_msgs.git
+    version: 1.11.0
