@@ -20,15 +20,15 @@ target_link_libraries(
          nebula_sample_decoders::nebula_sample_decoders
          nebula_sample_hw_interfaces::nebula_sample_hw_interfaces
          nebula_core_ros::nebula_core_ros)
-ament_target_dependencies(
+target_link_libraries(
   sample_ros_wrapper
   PUBLIC
-  diagnostic_msgs
-  nebula_msgs
-  rclcpp
-  rclcpp_components
-  sensor_msgs
-  std_msgs)
+  ${diagnostic_msgs_TARGETS}
+  ${nebula_msgs_TARGETS}
+  ${rclcpp_TARGETS}
+  ${rclcpp_components_TARGETS}
+  ${sensor_msgs_TARGETS}
+  ${std_msgs_TARGETS})
 
 rclcpp_components_register_node(sample_ros_wrapper PLUGIN "nebula::ros::SampleRosWrapper"
                                 EXECUTABLE sample_ros_wrapper_node)

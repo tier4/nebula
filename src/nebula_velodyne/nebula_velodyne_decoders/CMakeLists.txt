@@ -16,14 +16,14 @@ target_include_directories(
   PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
          $<INSTALL_INTERFACE:include>)
 
-ament_target_dependencies(
+target_link_libraries(
   nebula_velodyne_decoders
   PUBLIC
-  angles
-  nebula_core_common
-  nebula_velodyne_common
-  nebula_core_decoders
-  velodyne_msgs)
+  ${angles_TARGETS}
+  ${nebula_core_common_TARGETS}
+  ${nebula_velodyne_common_TARGETS}
+  ${nebula_core_decoders_TARGETS}
+  ${velodyne_msgs_TARGETS})
 
 target_link_libraries(nebula_velodyne_decoders PUBLIC Boost::headers)
 

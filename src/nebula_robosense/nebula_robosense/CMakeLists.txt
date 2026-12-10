@@ -25,14 +25,14 @@ target_link_libraries(
          nebula_robosense_hw_interfaces::nebula_robosense_hw_interfaces
          nebula_core_ros::nebula_core_ros)
 
-ament_target_dependencies(
+target_link_libraries(
   robosense_ros_wrapper
   PUBLIC
-  diagnostic_msgs
-  robosense_msgs
-  nebula_msgs
-  rclcpp_components
-  sensor_msgs)
+  ${diagnostic_msgs_TARGETS}
+  ${robosense_msgs_TARGETS}
+  ${nebula_msgs_TARGETS}
+  ${rclcpp_components_TARGETS}
+  ${sensor_msgs_TARGETS})
 
 rclcpp_components_register_node(
   robosense_ros_wrapper PLUGIN "RobosenseRosWrapper" EXECUTABLE
