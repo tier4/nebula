@@ -135,6 +135,13 @@ void HesaiHwInterfaceWrapper::configure_sensor()
     "Could not configure sensor after " + std::to_string(attempts) + " attempt(s)");
 }
 
+void HesaiHwInterfaceWrapper::configure_lidar_range(
+  const drivers::HesaiCalibrationConfigurationBase & calibration)
+{
+  hw_interface_->check_and_set_lidar_range_with_retry(
+    calibration, retry_hw_ ? g_hw_config_max_attempts : 1, g_hw_retry_delay);
+}
+
 Status HesaiHwInterfaceWrapper::status()
 {
   return status_;

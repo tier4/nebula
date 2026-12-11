@@ -10,7 +10,11 @@
 #include "nebula_hesai_common/hesai_status.hpp"
 #include "nebula_hesai_hw_interfaces/hesai_cmd_response.hpp"
 
+#include <nebula_core_common/util/string_conversions.hpp>
+
+#include <algorithm>
 #include <cassert>
+#include <chrono>
 #include <cstddef>
 #include <iostream>
 #include <memory>
@@ -23,7 +27,6 @@
 // #define WITH_DEBUG_STDOUT_HESAI_HW_INTERFACE
 
 #ifdef WITH_DEBUG_STDOUT_HESAI_HW_INTERFACE
-#include <chrono>
 #include <ctime>
 #endif
 
@@ -734,6 +737,35 @@ Status HesaiHwInterface::check_and_set_lidar_range(
   };
 
   return set_lidar_range(clamp(cloud_min_ddeg), clamp(cloud_max_ddeg));
+}
+
+void HesaiHwInterface::check_and_set_lidar_range_with_retry(
+  const HesaiCalibrationConfigurationBase & calibration, int max_attempts,
+  std::chrono::milliseconds retry_delay)
+{
+  max_attempts = std::max(max_attempts, 1);
+
+  for (int attempt = 1;; ++attempt) {
+    Status status{};
+    try {
+      status = check_and_set_lidar_range(calibration);
+    } catch (const std::exception & e) {
+      logger_->error(
+        "Could not set sensor FoV (attempt " + std::to_string(attempt) + "/" +
+        std::to_string(max_attempts) + "): " + e.what());
+      if (attempt >= max_attempts) {
+        throw std::runtime_error(
+          "Could not set sensor FoV after " + std::to_string(max_attempts) + " attempt(s)");
+      }
+      std::this_thread::sleep_for(retry_delay);
+      continue;
+    }
+
+    if (status != Status::OK) {
+      throw std::runtime_error("Could not set sensor FoV: " + util::to_string(status));
+    }
+    return;
+  }
 }
 
 Status HesaiHwInterface::set_clock_source(int clock_source)
