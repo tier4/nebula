@@ -19,6 +19,7 @@
   <depend>nebula_hesai_common</depend>
   <depend>nebula_hesai_decoders</depend>
   <depend>nebula_msgs</depend>
+  <depend>nebula_seyond_decoders</depend>
   <depend>pandar_msgs</depend>
   <depend>pybind11_vendor</depend>
   <depend>python3-dev</depend>

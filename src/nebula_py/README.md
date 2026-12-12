@@ -49,3 +49,30 @@ python3 src/nebula_py/examples/decode_hesai_bag.py [--bag BAG] [--params PARAMS]
 `load_parameters` removes the `/**: ros__parameters:` root of a parameter file and resolves the
 `$(find-pkg-share ...)` and `$(var ...)` substitutions that Nebula's parameter files use. A plain
 dict with the same layout works as well.
+
+## Seyond
+
+`SeyondDecoder` supports FalconK, RobinW, RobinE1X, and HummingbirdD1 using the same
+native decoder as the ROS wrapper. Pass the shipped YAML through `load_parameters`
+or supply a plain parameter dictionary. Network settings do not open connections;
+compact packet formats require a local model-matching `calibration_file`.
+
+```python
+from nebula_py import SeyondDecoder, load_parameters
+
+decoder = SeyondDecoder(load_parameters("RobinW.param.yaml"))
+decoded = decoder.decode(message)  # NebulaPacket or NebulaPackets
+for result in decoded:
+    cloud = result.pointcloud
+```
+
+CDR input requires `message_type="nebula_msgs/msg/NebulaPackets"` (or the single
+packet type). Valid, nondecreasing receive timestamps are checked before processing
+a batch. Decode/conversion failures can still partially advance state: call `reset()`
+before retrying or replaying older data. Incomplete final frames are not flushed.
+`lost_packets` is `None`; point filters, software range/FoV filters, and keep masks
+are not supported by this adapter. Unsupported filter parameters are rejected.
+
+No ROS node/context is created, but ROS serialization and message packages remain
+dependencies. See [Offline decoding](../../docs/offline_decoding.md) for contracts
+and [Seyond LiDARs](../../docs/seyond_lidars.md) for device validation limits.
