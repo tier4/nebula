@@ -116,12 +116,18 @@ public:
     }
 
     /**
-     * @brief Set the socket to drop all packets not coming from `sender_ip` and `sender_port`.
+     * @brief Filter by sender IP, preserving the legacy IP-only behavior.
      *
      * @param sender_ip The only allowed sender IP. Cannot be a multicast or broadcast address.
-     * @param sender_port The only allowed sender port.
+     * @param sender_port Retained for compatibility; use limit_to_sender_endpoint to filter ports.
      */
-    Builder && limit_to_sender(const std::string & sender_ip, uint16_t sender_port)
+    Builder && limit_to_sender(const std::string & sender_ip, [[maybe_unused]] uint16_t sender_port)
+    {
+      return limit_to_sender_endpoint(sender_ip, 0);
+    }
+
+    /// Filter by both sender IP and port. Zero accepts any port while still filtering the IP.
+    Builder && limit_to_sender_endpoint(const std::string & sender_ip, uint16_t sender_port)
     {
       config_.sender_filter.emplace(Endpoint{parse_ip(sender_ip).value_or_throw(), sender_port});
       return std::move(*this);
@@ -400,7 +406,9 @@ private:
   bool is_accepted_sender(const sockaddr_in & sender_addr)
   {
     if (!config_.sender_filter) return true;
-    return sender_addr.sin_addr.s_addr == config_.sender_filter->ip.s_addr;
+    return sender_addr.sin_addr.s_addr == config_.sender_filter->ip.s_addr &&
+           (config_.sender_filter->port == 0 ||
+            ntohs(sender_addr.sin_port) == config_.sender_filter->port);
   }
 
   SockFd sock_fd_;

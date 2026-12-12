@@ -12,6 +12,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -101,6 +102,9 @@ public:
               response += large_chunk;
               response += "\r\n";
               response += "0\r\n\r\n";
+            } else if (request.find("/overflow") != std::string::npos) {
+              response = "HTTP/1.1 200 OK\r\nContent-Length: " +
+                         std::to_string(std::numeric_limits<size_t>::max()) + "\r\n\r\n";
             } else if (request.find("/error") != std::string::npos) {
               response = "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 9\r\n\r\nErrorBody";
             } else if (request.find("/drop") != std::string::npos) {
@@ -286,6 +290,16 @@ TEST(TestHttpClient, TestServerError)
   auto response = client.get("/error");
   // Our HttpClient presently extracts body regardless of status code if parsable
   EXPECT_EQ(response, "ErrorBody");
+}
+
+TEST(TestHttpClient, BoundedStrictRequestsRejectErrorsAndOversizedReplies)
+{
+  HttpServer server(g_server_port);
+  HttpClient client(g_localhost_ip, g_server_port);
+  EXPECT_THROW(client.get("/error", 500, 1024, true), SocketError);
+  EXPECT_THROW(client.get("/", 500, 16, true), SocketError);
+  EXPECT_THROW(client.get("/overflow"), SocketError);
+  EXPECT_EQ(client.get("/", 500, 1024, true), "Hello, World!");
 }
 
 TEST(TestHttpClient, TestConnectionDropMidResponse)
