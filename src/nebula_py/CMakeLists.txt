@@ -9,8 +9,8 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter Development)
 find_package(pybind11_vendor REQUIRED)
 find_package(pybind11 REQUIRED)
 
-# Messages cross the language boundary as CDR bytes, so only this module links rclcpp (for
-# rclcpp::Serialization). The decoders it wraps do not.
+# Messages cross the language boundary as CDR bytes. Only the binding modules link
+# rclcpp for serialization; the native decoders do not.
 pybind11_add_module(_hesai_pybind src/hesai_pybind.cpp)
 
 target_link_libraries(
@@ -28,8 +28,15 @@ target_link_libraries(
   ${pandar_msgs_TARGETS}
   ${sensor_msgs_TARGETS})
 
+pybind11_add_module(_seyond_pybind src/seyond_pybind.cpp)
+target_link_libraries(_seyond_pybind PRIVATE
+  nebula_core_ros::nebula_core_ros
+  nebula_seyond_decoders::nebula_seyond_decoders
+  rclcpp::rclcpp)
+ament_target_dependencies(_seyond_pybind PUBLIC nebula_msgs sensor_msgs)
+
 ament_get_python_install_dir(python_install_dir)
-install(TARGETS _hesai_pybind
+install(TARGETS _hesai_pybind _seyond_pybind
         DESTINATION "${python_install_dir}/${PROJECT_NAME}")
 ament_python_install_package(${PROJECT_NAME} PACKAGE_DIR python/${PROJECT_NAME})
 
@@ -39,6 +46,13 @@ if(BUILD_TESTING)
   ament_lint_auto_find_test_dependencies()
 
   ament_add_pytest_test(test_hesai_decoder test/test_hesai_decoder.py)
+  pybind11_add_module(_seyond_fixtures test/seyond_fixtures.cpp)
+  target_link_libraries(_seyond_fixtures PRIVATE
+    rclcpp::rclcpp
+    nebula_seyond_decoders::nebula_seyond_decoders)
+  ament_add_pytest_test(test_seyond_decoder test/test_seyond_decoder.py
+    ENV "NEBULA_PY_TEST_BINDIR=${CMAKE_CURRENT_BINARY_DIR}"
+        "PYTEST_ADDOPTS=-vv -o faulthandler_timeout=20")
 endif()
 
 ament_package()

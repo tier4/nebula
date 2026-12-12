@@ -19,11 +19,13 @@ from .hesai import DecodeError
 from .hesai import HesaiDecoder
 from .outputs import DecodeResult
 from .outputs import Decoded
+from .seyond import SeyondDecoder
 
 __all__ = [
     "DecodeError",
     "DecodeResult",
     "Decoded",
     "HesaiDecoder",
+    "SeyondDecoder",
     "load_parameters",
 ]
