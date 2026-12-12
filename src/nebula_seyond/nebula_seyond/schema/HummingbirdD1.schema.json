@@ -1,0 +1,130 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "LiDAR Seyond HummingbirdD1 parameters.",
+  "type": "object",
+  "definitions": {
+    "HummingbirdD1": {
+      "type": "object",
+      "properties": {
+        "host_ip": {
+          "$ref": "seyond.schema.json#/definitions/host_ip"
+        },
+        "multicast_ip": {
+          "$ref": "seyond.schema.json#/definitions/multicast_ip"
+        },
+        "sensor_ip": {
+          "$ref": "seyond.schema.json#/definitions/sensor_ip"
+        },
+        "netmask": {
+          "$ref": "seyond.schema.json#/definitions/netmask"
+        },
+        "gateway": {
+          "$ref": "seyond.schema.json#/definitions/gateway"
+        },
+        "udp_port": {
+          "$ref": "seyond.schema.json#/definitions/udp_port"
+        },
+        "udp_message_port": {
+          "$ref": "seyond.schema.json#/definitions/udp_message_port"
+        },
+        "udp_status_port": {
+          "$ref": "seyond.schema.json#/definitions/udp_status_port"
+        },
+        "sensor_model": {
+          "type": "string",
+          "enum": ["HummingbirdD1"],
+          "description": "Seyond LiDAR model.",
+          "readOnly": true
+        },
+        "use_sensor_time": {
+          "$ref": "seyond.schema.json#/definitions/use_sensor_time"
+        },
+        "frame_id": {
+          "$ref": "seyond.schema.json#/definitions/frame_id"
+        },
+        "setup_sensor": {
+          "$ref": "seyond.schema.json#/definitions/setup_sensor"
+        },
+        "return_mode": {
+          "type": "string",
+          "enum": ["Single"],
+          "default": "Single",
+          "description": "Hummingbird D1 user manual, \"Echo Mode: Single Echo\"; it reports no second return.",
+          "readOnly": false
+        },
+        "reflectance_mode": {
+          "$ref": "seyond.schema.json#/definitions/reflectance_mode"
+        },
+        "time_sync": {
+          "type": "string",
+          "enum": ["Host", "PTP"],
+          "default": "Host",
+          "description": "Time synchronization source. Hummingbird D1 user manual: gPTP/PTP.",
+          "readOnly": false
+        },
+        "frame_rate": {
+          "type": "number",
+          "anyOf": [{ "const": 0 }, { "const": 10 }],
+          "default": 0,
+          "description": "Requested sensor frame rate in Hz. Use 0 to leave it unchanged. Hummingbird D1 user manual: 10 FPS.",
+          "readOnly": false
+        },
+        "horizontal_roi": {
+          "$ref": "seyond.schema.json#/definitions/horizontal_roi"
+        },
+        "vertical_roi": {
+          "$ref": "seyond.schema.json#/definitions/vertical_roi"
+        },
+        "udp_source_port": {
+          "$ref": "seyond.schema.json#/definitions/udp_source_port"
+        },
+        "launch_hw": {
+          "$ref": "seyond.schema.json#/definitions/launch_hw"
+        },
+        "calibration_file": {
+          "$ref": "seyond.schema.json#/definitions/calibration_file"
+        },
+        "diag_span": {
+          "$ref": "seyond.schema.json#/definitions/diag_span"
+        },
+        "recovery_timeout": {
+          "$ref": "seyond.schema.json#/definitions/recovery_timeout"
+        }
+      },
+      "required": [
+        "host_ip",
+        "sensor_ip",
+        "netmask",
+        "gateway",
+        "udp_port",
+        "udp_message_port",
+        "udp_status_port",
+        "sensor_model",
+        "use_sensor_time",
+        "frame_id",
+        "setup_sensor",
+        "return_mode",
+        "reflectance_mode",
+        "time_sync",
+        "frame_rate",
+        "horizontal_roi",
+        "vertical_roi"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "properties": {
+    "/**": {
+      "type": "object",
+      "properties": {
+        "ros__parameters": {
+          "$ref": "#/definitions/HummingbirdD1"
+        }
+      },
+      "required": ["ros__parameters"],
+      "additionalProperties": false
+    }
+  },
+  "required": ["/**"],
+  "additionalProperties": false
+}
