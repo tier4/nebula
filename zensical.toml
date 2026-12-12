@@ -18,6 +18,7 @@ nav = [
     { "Usage" = "usage.md" },
     { "Seyond LiDARs" = "seyond_lidars.md" },
     { "Seyond Configuration" = "seyond_configuration.md" },
+    { "Offline decoding" = "offline_decoding.md" },
   ] },
   { "Parameters" = [
     { "Common Parameters" = "parameters.md" },
