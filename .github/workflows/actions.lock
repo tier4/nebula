@@ -39,6 +39,10 @@ workflows:
         - 'autowarefoundation/autoware-github-actions@v1.69.1'
     '.github/workflows/semantic-pull-request.yaml':
         - 'amannn/action-semantic-pull-request@v6.1.1'
+    '.github/workflows/seyond-cli-tests.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/setup-python@v7.1.0'
+        - 'actions/upload-artifact@v7.0.2'
     '.github/workflows/seyond-regression.yaml':
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'
