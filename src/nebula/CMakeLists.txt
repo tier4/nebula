@@ -26,7 +26,11 @@ if(BUILD_TESTING)
     VLP32
     VLS128
     Helios
-    Bpearl)
+    Bpearl
+    FalconK
+    RobinW
+    RobinE1X
+    HummingbirdD1)
     string(TOLOWER ${MODEL}_smoke_test test_name)
     add_ros_test(
       test/smoke_test.py

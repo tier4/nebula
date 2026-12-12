@@ -1,0 +1,131 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Lidar Seyond parameters.",
+  "type": "object",
+  "definitions": {
+    "multicast_ip": {
+      "type": "string",
+      "default": "",
+      "description": "Explicit multicast receive group; empty selects the configured local endpoint or sensor-reported destination.",
+      "readOnly": true
+    },
+    "sensor_model": {
+      "$ref": "../../../nebula_core/nebula_core_ros/schema/hardware.json#/definitions/sensor_model",
+      "enum": ["FalconK", "RobinW", "RobinE1X", "HummingbirdD1"],
+      "readOnly": true
+    },
+    "host_ip": {
+      "$ref": "../../../nebula_core/nebula_core_ros/schema/communication.json#/definitions/host_ip",
+      "default": "172.168.1.100",
+      "readOnly": true
+    },
+    "sensor_ip": {
+      "$ref": "../../../nebula_core/nebula_core_ros/schema/communication.json#/definitions/sensor_ip",
+      "default": "172.168.1.10",
+      "readOnly": true
+    },
+    "netmask": {
+      "type": "string",
+      "default": "255.255.255.0",
+      "readOnly": true
+    },
+    "gateway": {
+      "type": "string",
+      "default": "0.0.0.0",
+      "readOnly": true
+    },
+    "udp_port": {
+      "$ref": "../../../nebula_core/nebula_core_ros/schema/communication.json#/definitions/data_port",
+      "default": 8010,
+      "readOnly": true
+    },
+    "udp_message_port": {
+      "$ref": "../../../nebula_core/nebula_core_ros/schema/communication.json#/definitions/data_port",
+      "default": 8010,
+      "readOnly": true
+    },
+    "udp_status_port": {
+      "$ref": "../../../nebula_core/nebula_core_ros/schema/communication.json#/definitions/data_port",
+      "default": 8010,
+      "readOnly": true
+    },
+    "udp_source_port": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 65535,
+      "default": 0,
+      "description": "Multicast sender UDP port filter; zero accepts any source port.",
+      "readOnly": true
+    },
+    "use_sensor_time": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether to use the sensor's timestamp or the host's timestamp.",
+      "readOnly": false
+    },
+    "frame_id": {
+      "$ref": "../../../nebula_core/nebula_core_ros/schema/topic.json#/definitions/frame_id",
+      "default": "seyond",
+      "readOnly": false
+    },
+    "setup_sensor": {
+      "$ref": "../../../nebula_core/nebula_core_ros/schema/hardware.json#/definitions/setup_sensor",
+      "default": true,
+      "readOnly": true
+    },
+    "return_mode": {
+      "type": "string",
+      "enum": ["Single", "Dual", "StrongestFurthest"],
+      "default": "Single",
+      "description": "Single=strongest only; Dual=2-strongest; StrongestFurthest=strongest+furthest",
+      "readOnly": false
+    },
+    "reflectance_mode": {
+      "type": "string",
+      "enum": ["None", "Intensity", "Reflectivity"],
+      "default": "Reflectivity",
+      "readOnly": false
+    },
+    "horizontal_roi": {
+      "type": "number",
+      "default": 10000,
+      "description": "Requested hardware ROI horizontal center angle in degrees. Use 10000 to leave it unchanged. This model publishes no travel limit, so any finite angle is accepted and the device decides.",
+      "readOnly": false
+    },
+    "vertical_roi": {
+      "type": "number",
+      "default": 10000,
+      "description": "Requested hardware ROI vertical center angle in degrees. Use 10000 to leave it unchanged. This model publishes no travel limit, so any finite angle is accepted and the device decides.",
+      "readOnly": false
+    },
+    "launch_hw": {
+      "type": "boolean",
+      "default": true,
+      "description": "Connect to sensor hardware; false accepts recorded packets from the ROS topic.",
+      "readOnly": true
+    },
+    "calibration_file": {
+      "type": "string",
+      "default": "",
+      "description": "Local model-matching angle table or calibration container; required for compact replay without downloaded calibration.",
+      "readOnly": true
+    },
+    "diag_span": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535,
+      "default": 1000,
+      "readOnly": true,
+      "description": "Hardware diagnostic polling interval in milliseconds; active setup only."
+    },
+    "recovery_timeout": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 120,
+      "default": 10.0,
+      "description": "Seconds to wait for a valid cloud after recovery setup completes.",
+      "readOnly": true
+    }
+  },
+  "$id": "nebula_seyond/schema/seyond.schema.json"
+}
