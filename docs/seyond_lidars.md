@@ -1,0 +1,237 @@
+# Seyond LiDARs
+
+See [Architecture and security](design/seyond.md) for ownership, threading,
+startup/data flow, bounds and deployment requirements. Sensor/decoder parameters
+follow the other vendor wrappers: measurement/decoder settings support ROS runtime
+updates, while connection and calibration settings require a restart.
+
+## Runtime Parameters
+
+`return_mode`, `reflectance_mode`, `time_sync`, `frame_rate`, `horizontal_roi`,
+`vertical_roi`, `frame_id` and `use_sensor_time` are writable. The complete batch
+is validated before device commands or decoder changes. For example:
+
+```bash
+ros2 param set /seyond_ros_wrapper frame_id lidar_front
+ros2 param set /seyond_ros_wrapper frame_rate 10.0
+```
+
+Active mode applies changed measurement settings without restarting UDP, rewriting
+network settings, fetching calibration again or saving to persistent device storage.
+Replay and `setup_sensor:=false` update decoder-side settings without device commands;
+they cannot change the physical sensor's return selection or timing. Update the YAML
+configuration separately when settings should survive a node restart.
+
+Updates discard the in-flight decoded scan and packet batch, and reset decoder
+counters. Packet processing pauses during active control writes without holding its
+processing mutex across network I/O; intervening packets are counted as
+`reconfiguration_dropped_packets`. New output uses the replacement decoder and frame
+metadata together. The first post-update frame can be partial when reception resumes
+mid-frame, as when initially starting reception.
+
+Device writes are not transactional. If a control operation fails after the validated
+batch begins, ROS parameters remain unchanged, decoding stays paused, diagnostics
+report an error and further updates require successful recovery or a node restart.
+There is no promised hardware rollback. Invalid batches
+rejected before device writes leave normal decoding running.
+
+Sensor model, endpoints/ports, `launch_hw`, `setup_sensor`, `calibration_file` and
+`diag_span` and `recovery_timeout` remain read-only. Changing these requires a node restart.
+
+## Same-Process Recovery
+
+The private `~/recover` service (`std_srvs/srv/Trigger`) recovers live reception
+without replacing the ROS node or process:
+
+```bash
+ros2 service call /seyond_ros_wrapper/recover std_srvs/srv/Trigger '{}'
+```
+
+Recovery serializes with parameter changes, stops and joins the old receiver,
+replaces the decoder and recording buffer, and restarts UDP. Active mode reapplies
+the last committed configuration and refreshes calibration; unusable fetched tables
+fall back to a valid configured local file. Passive mode performs no device commands
+and reloads a configured local calibration file. Topic replay does not support this
+service. Recovery does not issue a physical reboot or save device settings.
+
+Publication is gated until a nonempty decoded cloud validates the restarted path;
+warm-up output is discarded. `recovery_timeout` (default 10 seconds, maximum 120)
+bounds that first-cloud wait **after** control setup. The entire service may also
+include multiple bounded control/calibration requests, so it has no single
+ten-second overall deadline. A failure stops reception, keeps decoding and parameter
+updates blocked, and returns `success: false`; the service can be retried explicitly.
+There is no automatic retry loop. Call from a control client, never from the UDP
+callback, and restrict access to ROS control services.
+
+A decoded cloud proves data-path operation, not calibration accuracy, PTP lock,
+sensor identity, or functional-safety certification. Hardware acceptance remains
+required for each model and firmware.
+
+## Models and Returns
+
+FalconK, RobinW, RobinE1X, and HummingbirdD1 use device frame identifiers rather
+than rotating azimuth crossings. Mechanical motor-speed and scan-phase controls
+do not apply. Model defaults and schemas live in `nebula_seyond/config/` and
+`nebula_seyond/schema/`.
+
+The [Seyond parameter reference](parameters/vendors/seyond/common.md) and per-model
+pages under Parameters > Seyond are generated directly from those schemas.
+
+All four decoders support `Single`, `Dual`, and `StrongestFurthest` packet modes.
+`Dual` selects two strongest echoes; `StrongestFurthest` selects strongest and
+furthest. Availability of these settings depends on device firmware. Point return
+labels describe individual echoes, not the overall configured return mode.
+
+## Startup and Calibration
+
+```bash
+ros2 launch nebula nebula_launch.py sensor_model:=RobinW
+```
+
+`launch_hw:=false` accepts recorded packets through the relative `seyond_packets`
+topic instead of opening sensor connections. `launch_hw:=true setup_sensor:=false`
+opens a passive UDP receiver: no HTTP queries, TCP start commands, calibration
+downloads, or control-plane monitoring occur. This supports already configured
+sensors and UDP replay without control-port access.
+
+Enhanced packets carry beam angles. Compact Robin and Hummingbird packets require
+the matching model's angle table. In active mode, the driver retrieves the table
+and calibration metadata, with a configured local `calibration_file` as fallback.
+In passive or topic-replay mode, supply that file explicitly. Insufficient
+calibration rejects packets and increments diagnostics; a successful connection
+does not establish calibration readiness.
+
+With `setup_sensor:=true`, the driver applies network, return, reflectance,
+frame-rate, ROI, and time-source settings through the device control interface.
+`host_ip` selects the local bind address. Set `multicast_ip` explicitly for passive
+multicast reception. In active mode, an unavailable or malformed destination query
+falls back to the configured endpoint and is reported in diagnostics. Receiver
+startup failure aborts node construction. Hummingbird startup does not issue the
+direct start command used by the other models.
+
+Multicast packets must come from `sensor_ip`. `udp_source_port` defaults to `0`
+(any sender port); a nonzero value also filters by sender port. Control attributes
+encode query metacharacters while preserving the sensor protocol's comma-separated
+values. Calibration downloads have a ten-second overall deadline.
+
+Control settings are checked against what each model's own documentation
+publishes, and an unsupported value is refused before any command is sent. A
+sensor acknowledges settings it then ignores, so a readback alone does not show
+that a setting took effect.
+
+| Model         | Frame rate (Hz) | Returns                         | Time sync      | ROI centre             |
+| ------------- | --------------- | ------------------------------- | -------------- | ---------------------- |
+| FalconK       | 10              | Single, Dual, StrongestFurthest | Host, PTP, NTP | H [-20, 20], V [-6, 6] |
+| RobinW        | 10-20           | Single, Dual, StrongestFurthest | Host, PTP      | no published limit     |
+| RobinE1X      | 10              | Single, Dual, StrongestFurthest | Host, PTP      | no published limit     |
+| HummingbirdD1 | 10              | Single                          | Host, PTP      | no published limit     |
+
+Every rate comes from that model's own published document: the Falcon Kinetic and
+Robin-W datasheets and the Robin E1X Plus and Hummingbird D1 manuals. Robin-W is the
+only one documented above 10 FPS. The vendor SDK's `lidar_util` accepts 5-20 Hz for
+its `set_framerate`, but that is one tool's clamp on the shared
+`motor/galvo_framerate` key, published for no particular model, so it does not widen
+what a sensor's own datasheet gives; Falcon Kinetic's table marks a figure
+"configurable" where it is adjustable and does not mark the frame rate.
+HummingbirdD1 reports "Echo Mode: Single Echo" and so is never asked for a second
+return, though its decoder still follows whatever a packet's `multi_return_mode`
+declares. No model documents GPS or file-backed time synchronization, so neither is
+sent. Every model's wire format carries an ROI centre, but only FalconK publishes
+how far it travels; no bound is invented for the others, which accept any finite
+angle and leave the decision to the device.
+
+Frame rate `0` leaves the device unchanged, as does ROI centre `10000`; the CLI
+omits `--frame-rate` for the same purpose. These limits are the published ones, not
+your unit's: confirm each against its firmware by readback and acceptance testing.
+
+Every model's frame rate lives in one internal-config key, following the SDK:
+`motor galvo_framerate`. `lidar_util` writes it for whatever is on the other end,
+and `LidarCommunication::get_frame_rate` reads `galvo_framerate` out of the running
+mode's section, which is `motor` in WORK_NORMAL. No SDK source and no manual names
+a per-model key, so none is used.
+
+## UDP PCAP Replay
+
+The installed `replay_seyond_pcap` command reads classic microsecond-resolution
+PCAP files containing IPv4/UDP, including Ethernet/VLAN or Linux cooked captures.
+It reassembles IP fragments and sends complete Seyond payloads to a passive
+receiver. It does not publish ROS packet messages or configure a sensor.
+
+```bash
+ros2 launch nebula_seyond seyond_launch_all_hw.xml sensor_model:=RobinW \
+  host_ip:=127.0.0.1 udp_port:=8010 setup_sensor:=false \
+  calibration_file:=/data/robinw-calibration.bin
+# In another terminal with the same installation sourced:
+ros2 run nebula_seyond replay_seyond_pcap /data/robinw.pcap --ip 127.0.0.1 --port 8010
+```
+
+The passive launch keeps `launch_hw:=true` to open the UDP socket. `--rate` scales
+playback speed; `--loop` repeats it; `--max-gap-ms` caps pacing gaps. `--pcap-time`
+uses capture timestamps for pacing instead of packet sensor timestamps; it does
+not rewrite device timestamps or preserve captured receive timestamps at the UDP
+socket. For exact recorded receive-time decoding, use ROS packet-topic replay or
+the Python adapter. Run `ros2 run nebula_seyond replay_seyond_pcap --help` for options.
+
+## Time and PTP
+
+`time_sync` selects Host or PTP, with NTP additionally supported for FalconK.
+GPS and File remain protocol enum values, not supported ROS control settings.
+`use_sensor_time` independently
+selects device time or reception time (the recorded packet timestamp during topic
+replay). Per-point times are offsets within the assembled frame, not publication
+times. Packet timestamp state distinguishes PTP initializing, locked, unlocked, and
+lost; raw control status is also exposed.
+
+Selecting PTP is not proof of synchronization. Device configuration readback,
+clock convergence, timestamp accuracy, and lock loss/recovery require acceptance
+testing on each device and firmware. Host synchronization is a separate concern.
+
+## Outputs and Limits
+
+The wrapper publishes `seyond_points`, `aw_points`, and `aw_points_ex` with the
+configured frame ID, and relative packet topics for recording/replay. See
+[Point cloud types](point_types.md). Native cloud azimuth/elevation are radians;
+FoV configuration remains degrees. `aw_points_ex` retains its documented
+degree-valued azimuth conversion. SDK axes (up, right, forward) map to ROS
+(forward, left, up). Express mounting orientation with frame transforms, not a
+model-specific roll correction.
+
+Scan assembly is bounded to four million points by default. Oversized incomplete
+frames are discarded, counted as `discarded_scans`, and ignored until a new frame
+index or explicit first-sub-frame marker. Native callers can select a smaller
+positive limit validated against their worst-case frame size. The ROS wrapper uses
+the shared conservative ceiling; it is not a low-memory target. Raw packet batches
+have an independent bound.
+
+Diagnostics cover reception, malformed or unsupported data, calibration readiness,
+and available device state. Sequence gaps are estimates, not exact loss accounting
+or functional-safety monitoring. The wrapper does not yet expose the complete shared
+point/range-filter parameter API; sensor ROI controls do not replace that API.
+
+Malformed-only diagnostic intervals report an error; mixed valid/rejected or
+unsupported traffic reports a warning. These interval-based rejection warnings
+clear when valid traffic resumes, while cumulative counters retain the history.
+
+## Validation
+
+For node-free C++ and Python use of the same decoder, see
+[Offline decoding](offline_decoding.md).
+
+Mandatory synthetic tests cover protocol layouts/checksums, SDK geometry, returns,
+multi-packet frame assembly, bounded-memory recovery, malformed data, calibration,
+timestamps, passive UDP, sensor control, namespace behavior, and packet-to-cloud
+integration. Schemas are checked against all four shipped parameter files and
+launch routing. Optional local captures cover all four models; recordings are not
+distributed with the installation.
+
+Recorded decoding is not physical calibration or live feature acceptance. These
+drivers do not yet have OT128-level validation/control coverage. Before deployment,
+test every available return mode, calibration accuracy, PTP lock/recovery, multicast,
+packet loss/reordering, restart/shutdown, and sustained load on the actual firmware.
+
+The `Seyond Regression` workflow runs three loopback repetitions for relevant PRs
+and pushes to main. Manual dispatch can select a revision, ROS distribution and
+repetition count; an empty revision uses the selected workflow revision rather
+than a temporary feature branch. It builds that revision in
+a ROS container and repeats loopback packet-to-cloud tests. It does not connect to
+physical sensors and must not be treated as hardware-in-the-loop acceptance.
