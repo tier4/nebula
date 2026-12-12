@@ -1,0 +1,35 @@
+Nebula
+Copyright 2023 TIER IV, Inc.
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+================================================================================
+THIRD-PARTY COMPONENTS
+================================================================================
+
+This distribution bundles the following third-party material, which is NOT
+covered by the Apache License and remains under its own terms. The Apache
+License applies to the work as a whole; each component below is governed by the
+license named with it.
+
+--------------------------------------------------------------------------------
+Seyond (Innovusion) NPS adjustment tables
+--------------------------------------------------------------------------------
+
+Files:
+  src/nebula_seyond/nebula_seyond_decoders/include/nebula_seyond_decoders/
+    falcon_nps_adjustment.hpp
+    robin_w_nps_adjustment.hpp
+    robin_e2x_nps_adjustment.hpp
+
+Copyright (C) 2021 - Innovusion Inc. All Rights Reserved.
+
+License: BSD 2-Clause "Simplified" License (SPDX: BSD-2-Clause)
+Full license text:
+  src/nebula_seyond/nebula_seyond_decoders/LICENSE.vendor
+
+These are numeric geometry-correction tables extracted from the public Seyond
+LiDAR SDK. They contain no vendor source code, and the SDK itself is neither
+bundled nor required to build or run this driver. Provenance, including the
+pinned upstream commit and per-table verification, is recorded in:
+  src/nebula_seyond/nebula_seyond_decoders/VENDOR_PROVENANCE.md
