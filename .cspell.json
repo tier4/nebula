@@ -72,6 +72,7 @@
     "rclcpp",
     "RCPPUTILS",
     "rdpcap",
+    "robine",
     "rosbag",
     "rosbags",
     "rviz",
