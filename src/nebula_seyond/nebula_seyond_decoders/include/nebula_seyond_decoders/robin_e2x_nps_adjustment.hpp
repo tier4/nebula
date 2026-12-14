@@ -2,9 +2,8 @@
 // All Rights Reserved.
 // SPDX-License-Identifier: BSD-2-Clause
 // $Id$
-// Extracted/renamed from public inno-lidar-sdk commit
-// 73a24e98c283391b890cfd106e5cc13e9c9d7f5b, src/sdk_common/robin_nps_adjustment.h.
-// Public source and BSD-2-Clause grant: see ../../VENDOR_PROVENANCE.md and ../../LICENSE.vendor.
+// Extracted/renamed from the public Seyond lidar SDK (robinE2x_kInnoPs2Nps).
+// Provenance and the BSD-2-Clause grant: ../../VENDOR_PROVENANCE.md and ../../LICENSE.vendor.
 #ifndef NEBULA_SEYOND_DECODERS__ROBIN_E2X_NPS_ADJUSTMENT_HPP_
 #define NEBULA_SEYOND_DECODERS__ROBIN_E2X_NPS_ADJUSTMENT_HPP_
 
