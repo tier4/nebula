@@ -1018,6 +1018,74 @@ def test_failed_stream_prerequisites_never_report_success(monkeypatch, cli_envir
     trigger.assert_not_called()
 
 
+@pytest.mark.parametrize("failure", [OSError("rejected"), KeyboardInterrupt()])
+def test_failed_configuration_restarts_the_stopped_output(
+    monkeypatch, cli_environment, capsys, failure
+):
+    http, raw = cli_environment
+
+    def reject(ip, name, value):
+        if name == "return_mode":
+            raise failure
+
+    http.side_effect = reject
+    monkeypatch.setattr(
+        sys, "argv", ["seyond_config.py", "--sensor-ip", "192.168.1.2", "--return-mode", "Dual"]
+    )
+    with pytest.raises(type(failure)):
+        cli.main()
+    assert http.call_args_list == [
+        call("192.168.1.2", "enabled", "0"),
+        call("192.168.1.2", "return_mode", "2"),
+        call("192.168.1.2", "enabled", "1"),
+        call("192.168.1.2", "mode", "3"),
+    ]
+    assert raw.call_args_list[-2:] == [
+        call("192.168.1.2", "start"),
+        call("192.168.1.2", "start direct 2371"),
+    ]
+    assert "point cloud output was restarted" in capsys.readouterr().out
+
+
+def test_failed_restart_after_failed_configuration_is_reported(
+    monkeypatch, cli_environment, capsys
+):
+    http, raw = cli_environment
+
+    def reject(ip, name, value):
+        if name != "enabled" or value != "0":
+            raise OSError(f"{name} rejected")
+
+    http.side_effect = reject
+    raw.return_value = "ERROR: rejected"
+    monkeypatch.setattr(
+        sys, "argv", ["seyond_config.py", "--sensor-ip", "192.168.1.2", "--return-mode", "Dual"]
+    )
+    # The configuration error, not the restart error, is the one raised.
+    with pytest.raises(OSError, match="return_mode rejected"):
+        cli.main()
+    assert call("192.168.1.2", "enabled", "1") in http.call_args_list
+    error = capsys.readouterr().err
+    assert "Could not restart the point cloud output" in error
+    assert "still DISABLED" in error
+
+
+def test_output_that_was_never_stopped_is_not_restarted(monkeypatch, cli_environment):
+    http, raw = cli_environment
+
+    def reject(ip, name, value):
+        raise OSError(f"{name} rejected")
+
+    http.side_effect = reject
+    monkeypatch.setattr(
+        sys, "argv", ["seyond_config.py", "--sensor-ip", "192.168.1.2", "--return-mode", "Dual"]
+    )
+    with pytest.raises(OSError, match="return_mode rejected"):
+        cli.main()
+    assert call("192.168.1.2", "enabled", "1") not in http.call_args_list
+    raw.assert_not_called()
+
+
 def test_destination_rejection_is_a_command_failure(monkeypatch, cli_environment):
     def reject(ip, name, value):
         if name == "udp_ports_ip":

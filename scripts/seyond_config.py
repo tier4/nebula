@@ -1161,6 +1161,56 @@ def validate_port(name: str, port: int | None) -> None:
         raise ValueError(f"Invalid {name} {port}. It must be in the range of 0 to 65535.")
 
 
+def start_point_cloud_output(
+    sensor_ip: str, data_port: int, udp_ports_ip: str | None = None
+) -> None:
+    """Enable the point cloud server, select WorkNormal and start streaming."""
+    print("Starting PCS sequence...", end=" ", flush=True)
+    # Ensure destination is set BEFORE enabled=1 for Falcon sensors
+    if udp_ports_ip is not None:
+        try:
+            raw_command(sensor_ip, f"set_attribute udp_ports_ip={udp_ports_ip}")
+        except OSError as error:
+            print(f"Could not reapply UDP destination: {error}")
+
+    set_attribute_with_fallback(sensor_ip, "enabled", "1")
+    print("Done")
+    time.sleep(1)  # Give PCS time to initialize
+
+    print("Setting WorkNormal mode...", end=" ", flush=True)
+    # SDK mode 1 is sleep, not a valid work-mode fallback.
+    set_attribute_with_fallback(sensor_ip, "mode", "3")
+    print("Done (mode=3)")
+
+    if not trigger_streaming(sensor_ip, data_port=data_port):
+        raise OSError("Sensor did not accept the streaming start command")
+
+
+def restore_point_cloud_output(
+    sensor_ip: str, data_port: int | None, udp_ports_ip: str | None = None
+) -> bool:
+    """Restart the output a failed configuration stopped; report, never raise, on failure.
+
+    The caller re-raises the configuration error, so that error stays the one the
+    operator sees, and this says whether the sensor was left streaming or not.
+    """
+    print("\nConfiguration failed after the point cloud output was stopped; restarting it...")
+    try:
+        if data_port is None:
+            raise ValueError("the data port to stream to is unknown")
+        start_point_cloud_output(sensor_ip, data_port, udp_ports_ip)
+    except (OSError, ValueError) as error:
+        print(
+            f"Could not restart the point cloud output: {error}\n"
+            "The sensor's point cloud server is still DISABLED. Fix the reported problem, "
+            f"then run with --sensor-ip {sensor_ip} --start.",
+            file=sys.stderr,
+        )
+        return False
+    print("The point cloud output was restarted, but the configuration did not complete.")
+    return True
+
+
 def main() -> None:
 
     class NameSpace:
@@ -1452,6 +1502,10 @@ def main() -> None:
         print("Aborted")
         return
 
+    restart_destination = None
+    if all(value is not None for value in (data_port, message_port, status_port, destination_ip)):
+        restart_destination = f"{data_port},{message_port},{status_port},{destination_ip}"
+
     if config_needed and not args.stop and not args.start:
         print("Stopping PCS for configuration...", end=" ", flush=True)
         try:
@@ -1461,159 +1515,145 @@ def main() -> None:
         except Exception:
             print("Failed (continuing anyway)")
 
-    # 1. Network settings first (affects subnet validation)
-    if network_change_requested:
-        # The SDK sends twelve octets for every model: lidar_util's set_network
-        # splits its dotted arguments before writing "set_network %u" twelve times.
-        net_cmd = "set_network " + " ".join(
-            " ".join(part.split("."))
-            for part in (new_sensor_ip, mask, gateway if gateway else "0.0.0.0")
-        )
-
-        print(f"Applying: {net_cmd}...", end=" ")
-        raw_command(args.sensor_ip, net_cmd)
-        # set_network is the whole operation. lidar_util sends it and stops; no
-        # SDK source and no manual has a command that commits it afterwards.
-        print("Done")
-
-    # 4. Download Calibration Files
-    if args.download:
-        print("\nDownloading calibration files...")
-        downloaded = False
-
-        # 1. Try anglehv_table via HTTP (prefer 8010)
-        try:
-            print("Checking anglehv_table...", end=" ", flush=True)
-            table_data = http_get(
-                args.sensor_ip,
-                "/command/?get_anglehv_table",
-                port=HTTP_PORT,
-                as_bytes=True,
+    # From the stop above until the restart below, the point cloud output is off.
+    # A failure in between must not leave it off silently.
+    applied_data_port = current_data_port
+    try:
+        # 1. Network settings first (affects subnet validation)
+        if network_change_requested:
+            # The SDK sends twelve octets for every model: lidar_util's set_network
+            # splits its dotted arguments before writing "set_network %u" twelve times.
+            net_cmd = "set_network " + " ".join(
+                " ".join(part.split("."))
+                for part in (new_sensor_ip, mask, gateway if gateway else "0.0.0.0")
             )
-            if table_data:
-                if table_data.lstrip().lower().startswith((b"error", b"fail")):
-                    raise OSError("Sensor returned an error instead of calibration data")
-                is_hex = len(table_data) < 1000 and all(
-                    c in b"0123456789abcdefABCDEF \n\r" for c in table_data[:100]
-                )
-                if is_hex and b" " in table_data:
-                    table_data = bytes.fromhex(table_data.decode("ascii"))
-                write_download("anglehv_table.bin", table_data)
-                downloaded = True
-                print(f"Done (saved {len(table_data)} bytes to anglehv_table.bin)")
-            else:
-                print("Not found.")
-        except Exception as e:
-            print(f"Skipped ({e})")
 
-        # 2. Try geo_yaml (cal file 0) via TCP
-        success = download_binary_file(
-            args.sensor_ip, "download_cal_file 0", "geo_calibration.yaml"
-        )
-        if not success:
-            # Try variant
-            success = download_binary_file(args.sensor_ip, "get_geo_yaml", "geo_calibration.yaml")
-        downloaded = downloaded or success
-
-        # 3. Try sn.yaml (cal file 1)
-        downloaded = (
-            download_binary_file(args.sensor_ip, "download_cal_file 1", "sn_calibration.yaml")
-            or downloaded
-        )
-        if not downloaded:
-            raise OSError("No calibration files could be downloaded")
-
-    # 5. Summary
-    # 2. Destination settings (can depend on subnet)
-    if destination_change_requested:
-        print(
-            "Changing destination IP/data_port/message_port/status_port from "
-            f"{current_destination_ip}:{current_data_port}:"
-            f"{current_message_port}:{current_status_port} to "
-            f"{destination_ip}:{data_port}:{message_port}:{status_port}...",
-            end=" ",
-            flush=True,
-        )
-
-        # Subnet check for destination against current OR new network
-        active_sensor_ip = new_sensor_ip
-        active_mask = mask
-        if active_mask is None:
-            print("Subnet readback unavailable; destination subnet could not be checked.")
-        elif not is_same_subnet(destination_ip, active_sensor_ip, active_mask):
-            print(
-                f"\nWarning: destination IP {destination_ip} is not in the same subnet "
-                f"as sensor {active_sensor_ip}/{active_mask}."
-            )
-            print("The sensor may reject this setting with HTTP 400 if it cannot route to it.\n")
-
-        # Try preferred format based on current field count
-        formats = []
-        # Modern sensors (E1X) often prefer 6 fields,
-        # but Falcon-based (Hummingbird/Robin) prefer 4 or even 3.
-        # Only E1X firmware accepts the six-field form; the driver assumes four.
-        if config_info.udp_field_count >= 6:
-            formats = [
-                f"{data_port},{message_port},{status_port},"
-                f"{destination_ip},{destination_ip},{config_info.sensor_ip}",
-                f"{data_port},{message_port},{status_port},{destination_ip}",
-            ]
-        else:
-            formats = [f"{data_port},{message_port},{status_port},{destination_ip}"]
-
-        success = False
-        last_err = ""
-        for params in formats:
-            try:
-                set_http_attribute(args.sensor_ip, "udp_ports_ip", params)
-                success = True
-                break
-            except Exception as e:
-                last_err = str(e)
-                continue
-
-        if success:
+            print(f"Applying: {net_cmd}...", end=" ")
+            raw_command(args.sensor_ip, net_cmd)
+            # set_network is the whole operation. lidar_util sends it and stops; no
+            # SDK source and no manual has a command that commits it afterwards.
             print("Done")
-        else:
-            raise OSError(f"Could not set UDP destination: {last_err}")
 
-        print(
-            "Confirm that the new sensor network settings were applied for "
-            f"{new_sensor_ip}/{mask} gw={gateway} with the following command"
-        )
-        print(Syntax(f"python3 {sys.argv[0]} --sensor-ip {new_sensor_ip}", "console"))
+        # 4. Download Calibration Files
+        if args.download:
+            print("\nDownloading calibration files...")
+            downloaded = False
 
-    apply_measurement_configuration(args.sensor_ip, args, horizontal_roi, vertical_roi)
+            # 1. Try anglehv_table via HTTP (prefer 8010)
+            try:
+                print("Checking anglehv_table...", end=" ", flush=True)
+                table_data = http_get(
+                    args.sensor_ip,
+                    "/command/?get_anglehv_table",
+                    port=HTTP_PORT,
+                    as_bytes=True,
+                )
+                if table_data:
+                    if table_data.lstrip().lower().startswith((b"error", b"fail")):
+                        raise OSError("Sensor returned an error instead of calibration data")
+                    is_hex = len(table_data) < 1000 and all(
+                        c in b"0123456789abcdefABCDEF \n\r" for c in table_data[:100]
+                    )
+                    if is_hex and b" " in table_data:
+                        table_data = bytes.fromhex(table_data.decode("ascii"))
+                    write_download("anglehv_table.bin", table_data)
+                    downloaded = True
+                    print(f"Done (saved {len(table_data)} bytes to anglehv_table.bin)")
+                else:
+                    print("Not found.")
+            except Exception as e:
+                print(f"Skipped ({e})")
+
+            # 2. Try geo_yaml (cal file 0) via TCP
+            success = download_binary_file(
+                args.sensor_ip, "download_cal_file 0", "geo_calibration.yaml"
+            )
+            if not success:
+                # Try variant
+                success = download_binary_file(
+                    args.sensor_ip, "get_geo_yaml", "geo_calibration.yaml"
+                )
+            downloaded = downloaded or success
+
+            # 3. Try sn.yaml (cal file 1)
+            downloaded = (
+                download_binary_file(args.sensor_ip, "download_cal_file 1", "sn_calibration.yaml")
+                or downloaded
+            )
+            if not downloaded:
+                raise OSError("No calibration files could be downloaded")
+
+        # 5. Summary
+        # 2. Destination settings (can depend on subnet)
+        if destination_change_requested:
+            print(
+                "Changing destination IP/data_port/message_port/status_port from "
+                f"{current_destination_ip}:{current_data_port}:"
+                f"{current_message_port}:{current_status_port} to "
+                f"{destination_ip}:{data_port}:{message_port}:{status_port}...",
+                end=" ",
+                flush=True,
+            )
+
+            # Subnet check for destination against current OR new network
+            active_sensor_ip = new_sensor_ip
+            active_mask = mask
+            if active_mask is None:
+                print("Subnet readback unavailable; destination subnet could not be checked.")
+            elif not is_same_subnet(destination_ip, active_sensor_ip, active_mask):
+                print(
+                    f"\nWarning: destination IP {destination_ip} is not in the same subnet "
+                    f"as sensor {active_sensor_ip}/{active_mask}."
+                )
+                print(
+                    "The sensor may reject this setting with HTTP 400 if it cannot route to it.\n"
+                )
+
+            # Try preferred format based on current field count
+            formats = []
+            # Modern sensors (E1X) often prefer 6 fields,
+            # but Falcon-based (Hummingbird/Robin) prefer 4 or even 3.
+            # Only E1X firmware accepts the six-field form; the driver assumes four.
+            if config_info.udp_field_count >= 6:
+                formats = [
+                    f"{data_port},{message_port},{status_port},"
+                    f"{destination_ip},{destination_ip},{config_info.sensor_ip}",
+                    f"{data_port},{message_port},{status_port},{destination_ip}",
+                ]
+            else:
+                formats = [f"{data_port},{message_port},{status_port},{destination_ip}"]
+
+            success = False
+            last_err = ""
+            for params in formats:
+                try:
+                    set_http_attribute(args.sensor_ip, "udp_ports_ip", params)
+                    success = True
+                    break
+                except Exception as e:
+                    last_err = str(e)
+                    continue
+
+            if success:
+                print("Done")
+                applied_data_port = data_port
+            else:
+                raise OSError(f"Could not set UDP destination: {last_err}")
+
+            print(
+                "Confirm that the new sensor network settings were applied for "
+                f"{new_sensor_ip}/{mask} gw={gateway} with the following command"
+            )
+            print(Syntax(f"python3 {sys.argv[0]} --sensor-ip {new_sensor_ip}", "console"))
+
+        apply_measurement_configuration(args.sensor_ip, args, horizontal_roi, vertical_roi)
+    except BaseException:
+        if pcs_stopped:
+            restore_point_cloud_output(args.sensor_ip, applied_data_port, restart_destination)
+        raise
 
     if pcs_stopped or args.start:
-        print("Starting PCS sequence...", end=" ", flush=True)
-        # Ensure destination is set BEFORE enabled=1 for Falcon sensors
-        if all(
-            value is not None for value in (data_port, message_port, status_port, destination_ip)
-        ):
-            try:
-                raw_command(
-                    args.sensor_ip,
-                    "set_attribute udp_ports_ip="
-                    f"{data_port},{message_port},{status_port},{destination_ip}",
-                )
-            except OSError as error:
-                print(f"Could not reapply UDP destination: {error}")
-
-        set_attribute_with_fallback(args.sensor_ip, "enabled", "1")
-
-        print("Done")
-        import time
-
-        time.sleep(1)  # Give PCS time to initialize
-
-        print("Setting WorkNormal mode...", end=" ", flush=True)
-        # SDK mode 1 is sleep, not a valid work-mode fallback.
-        set_attribute_with_fallback(args.sensor_ip, "mode", "3")
-        print("Done (mode=3)")
-
-        if not trigger_streaming(args.sensor_ip, data_port=data_port):
-            raise OSError("Sensor did not accept the streaming start command")
+        start_point_cloud_output(args.sensor_ip, data_port, restart_destination)
 
         if args.keep_alive:
             print(f"\n[KEEP-ALIVE] Maintaining control connection to {args.sensor_ip}...")
