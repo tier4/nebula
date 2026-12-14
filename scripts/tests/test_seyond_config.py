@@ -1040,7 +1040,7 @@ def test_failed_configuration_restarts_the_stopped_output(
         call("192.168.1.2", "enabled", "1"),
         call("192.168.1.2", "mode", "3"),
     ]
-    assert raw.call_args_list[-2:] == [
+    assert raw.call_args_list == [
         call("192.168.1.2", "start"),
         call("192.168.1.2", "start direct 2371"),
     ]
@@ -1084,6 +1084,51 @@ def test_output_that_was_never_stopped_is_not_restarted(monkeypatch, cli_environ
         cli.main()
     assert call("192.168.1.2", "enabled", "1") not in http.call_args_list
     raw.assert_not_called()
+
+
+@pytest.mark.parametrize("field_count", [4, 6])
+@pytest.mark.parametrize("options", [["--start"], ["--return-mode", "Dual"]])
+def test_restart_leaves_an_unchanged_destination_alone(
+    monkeypatch, cli_environment, field_count, options
+):
+    """Rebuilding the destination from readback would rewrite a six-field E1X one."""
+    cli.read_config_info("sensor").udp_field_count = field_count
+    http, raw = cli_environment
+    monkeypatch.setattr(sys, "argv", ["seyond_config.py", "--sensor-ip", "192.168.1.2", *options])
+    cli.main()
+    for transport in cli_environment:
+        for command in transport.call_args_list:
+            assert "udp_ports_ip" not in " ".join(map(str, command.args))
+    assert raw.call_args_list == [
+        call("192.168.1.2", "start"),
+        call("192.168.1.2", "start direct 2371"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "field_count,expected",
+    [
+        (4, "2371,2372,2373,192.168.1.4"),
+        (6, "2371,2372,2373,192.168.1.4,192.168.1.4,192.168.1.2"),
+    ],
+)
+def test_restart_resends_exactly_the_destination_written(
+    monkeypatch, cli_environment, field_count, expected
+):
+    cli.read_config_info("sensor").udp_field_count = field_count
+    http, raw = cli_environment
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["seyond_config.py", "--sensor-ip", "192.168.1.2", "--destination-ip", "192.168.1.4"],
+    )
+    cli.main()
+    assert call("192.168.1.2", "udp_ports_ip", expected) in http.call_args_list
+    assert raw.call_args_list == [
+        call("192.168.1.2", f"set_attribute udp_ports_ip={expected}"),
+        call("192.168.1.2", "start"),
+        call("192.168.1.2", "start direct 2371"),
+    ]
 
 
 def test_destination_rejection_is_a_command_failure(monkeypatch, cli_environment):
