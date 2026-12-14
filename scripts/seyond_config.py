@@ -1212,6 +1212,61 @@ def restore_point_cloud_output(
     return True
 
 
+def verify_final_state(sensor_ip: str, required: bool) -> None:
+    """Read the sensor back and say whether it is streaming.
+
+    When ``required``, a readback failure fails the command instead of being noted.
+    """
+    print("\nFinal State Verification:")
+    try:
+        final_config = read_config_info(sensor_ip)
+        final_status = read_status_info(sensor_ip)
+        print(f"  Sensor IP:     {final_config.sensor_ip}")
+        print(f"  Subnet Mask:   {final_config.mask}")
+        print(f"  Destination:   {final_config.destination_ip}:{final_config.data_port}")
+        print(f"  Stream Status: {final_status.status.get('stream_status', 'Unknown')}")
+        print(f"  Data Sent:     {final_status.status.get('data_sent', '0')}")
+
+        raw_status = final_status.status.get("stream_status")
+        status_text = final_status.status.get("status_text", "")
+
+        is_streaming = raw_status in ["1", "3"] or status_text == "Normal"
+        is_ready = raw_status == "2" and status_text != "Normal"
+        is_idle = raw_status == "0" or status_text in ["Standby", "Sleep"]
+
+        if is_streaming:
+            print("\nSuccess: the sensor reports that it is streaming.")
+        elif is_ready:
+            print(
+                "\nNote: stream status is READY. The sensor is initialized but "
+                "is not transmitting yet."
+            )
+            if final_config.destination_ip == "0.0.0.0":
+                print(
+                    "Action required: the destination IP is still 0.0.0.0. The sensor "
+                    "needs a valid destination before it will stream."
+                )
+            else:
+                print(
+                    "Check that the lidar mode is 'WorkNormal' (mode=3) and that no "
+                    "hardware errors are reported."
+                )
+        elif is_idle:
+            print("\nNote: stream status is IDLE.")
+            print(
+                "Check whether the lidar is in 'Standby' in the web UI, or toggle PCS "
+                "with --stop followed by --start."
+            )
+        else:
+            print(f"\nStream status is {raw_status} (Unknown).")
+            if status_text:
+                print(f"Status Text: {status_text}")
+    except Exception as e:
+        if required:
+            raise OSError(f"Could not verify final sensor status: {e}") from e
+        print(f"  Could not verify final status: {e}")
+
+
 def main() -> None:
 
     class NameSpace:
@@ -1362,6 +1417,38 @@ def main() -> None:
     if args.start and args.stop:
         parser.error("--start and --stop are mutually exclusive")
 
+    # set_network can move the sensor to another address, and nothing tells this
+    # utility when that takes effect. Every later command would still go to
+    # --sensor-ip, so a network change is made on its own.
+    if any(value is not None for value in (args.new_sensor_ip, args.mask, args.gateway)):
+        combined = [
+            option
+            for option, value in (
+                ("--destination-ip", args.destination_ip),
+                ("--data-port", args.data_port),
+                ("--message-port", args.message_port),
+                ("--status-port", args.status_port),
+                ("--return-mode", args.return_mode),
+                ("--reflectance-mode", args.reflectance_mode),
+                ("--time-sync", args.time_sync),
+                ("--frame-rate", args.frame_rate),
+                ("--horizontal-roi", args.horizontal_roi),
+                ("--vertical-roi", args.vertical_roi),
+                ("--start", args.start or None),
+                ("--stop", args.stop or None),
+                ("--reboot", args.reboot or None),
+                ("--download", args.download or None),
+            )
+            if value is not None
+        ]
+        if combined:
+            parser.error(
+                "--new-sensor-ip, --mask and --gateway cannot be combined with "
+                f"{', '.join(combined)}: the sensor may stop answering at --sensor-ip "
+                "once its network changes. Apply the network change on its own, then "
+                "rerun with --sensor-ip <new address> for the rest."
+            )
+
     if not is_valid_ip(args.sensor_ip):
         raise ValueError(f"Invalid sensor IP {args.sensor_ip}")
     if not is_valid_ip(args.destination_ip):
@@ -1503,7 +1590,9 @@ def main() -> None:
         print("Aborted")
         return
 
-    if config_needed and not args.stop and not args.start:
+    # A network change runs alone and is not wrapped in a stop and restart: the
+    # restart would go to an address the sensor may no longer answer at.
+    if config_needed and not args.stop and not args.start and not network_change_requested:
         print("Stopping PCS for configuration...", end=" ", flush=True)
         try:
             set_http_attribute(args.sensor_ip, "enabled", "0")
@@ -1534,6 +1623,11 @@ def main() -> None:
             # set_network is the whole operation. lidar_util sends it and stops; no
             # SDK source and no manual has a command that commits it afterwards.
             print("Done")
+            print(
+                f"The sensor may now answer only at {new_sensor_ip}/{mask} gw={gateway}. "
+                "Confirm the change, and make any further changes, with:"
+            )
+            print(Syntax(f"python3 {sys.argv[0]} --sensor-ip {new_sensor_ip}", "console"))
 
         # 4. Download Calibration Files
         if args.download:
@@ -1596,9 +1690,10 @@ def main() -> None:
                 flush=True,
             )
 
-            # Subnet check for destination against current OR new network
-            active_sensor_ip = new_sensor_ip
-            active_mask = mask
+            # A network change never shares a run with this, so the sensor's
+            # network is the one read back.
+            active_sensor_ip = current_sensor_ip
+            active_mask = current_mask
             if active_mask is None:
                 print("Subnet readback unavailable; destination subnet could not be checked.")
             elif not is_same_subnet(destination_ip, active_sensor_ip, active_mask):
@@ -1642,12 +1737,6 @@ def main() -> None:
             else:
                 raise OSError(f"Could not set UDP destination: {last_err}")
 
-            print(
-                "Confirm that the new sensor network settings were applied for "
-                f"{new_sensor_ip}/{mask} gw={gateway} with the following command"
-            )
-            print(Syntax(f"python3 {sys.argv[0]} --sensor-ip {new_sensor_ip}", "console"))
-
         apply_measurement_configuration(args.sensor_ip, args, horizontal_roi, vertical_roi)
     except BaseException:
         if pcs_stopped:
@@ -1684,54 +1773,17 @@ def main() -> None:
         except Exception as e:
             raise OSError(f"Failed to stop sensor: {e}") from e
 
-    print("\nFinal State Verification:")
-    try:
-        final_config = read_config_info(args.sensor_ip)
-        final_status = read_status_info(args.sensor_ip)
-        print(f"  Sensor IP:     {final_config.sensor_ip}")
-        print(f"  Subnet Mask:   {final_config.mask}")
-        print(f"  Destination:   {final_config.destination_ip}:{final_config.data_port}")
-        print(f"  Stream Status: {final_status.status.get('stream_status', 'Unknown')}")
-        print(f"  Data Sent:     {final_status.status.get('data_sent', '0')}")
-
-        raw_status = final_status.status.get("stream_status")
-        status_text = final_status.status.get("status_text", "")
-
-        is_streaming = raw_status in ["1", "3"] or status_text == "Normal"
-        is_ready = raw_status == "2" and status_text != "Normal"
-        is_idle = raw_status == "0" or status_text in ["Standby", "Sleep"]
-
-        if is_streaming:
-            print("\nSuccess: the sensor reports that it is streaming.")
-        elif is_ready:
-            print(
-                "\nNote: stream status is READY. The sensor is initialized but "
-                "is not transmitting yet."
-            )
-            if final_config.destination_ip == "0.0.0.0":
-                print(
-                    "Action required: the destination IP is still 0.0.0.0. The sensor "
-                    "needs a valid destination before it will stream."
-                )
-            else:
-                print(
-                    "Check that the lidar mode is 'WorkNormal' (mode=3) and that no "
-                    "hardware errors are reported."
-                )
-        elif is_idle:
-            print("\nNote: stream status is IDLE.")
-            print(
-                "Check whether the lidar is in 'Standby' in the web UI, or toggle PCS "
-                "with --stop followed by --start."
-            )
-        else:
-            print(f"\nStream status is {raw_status} (Unknown).")
-            if status_text:
-                print(f"Status Text: {status_text}")
-    except Exception as e:
-        if config_needed or args.start or args.stop or args.reboot:
-            raise OSError(f"Could not verify final sensor status: {e}") from e
-        print(f"  Could not verify final status: {e}")
+    if network_change_requested:
+        # The sensor may already be answering at its new address only, and nothing
+        # else was allowed in this run, so the old address is not read back.
+        print(
+            "\nFinal state verification skipped: verify the network change at the "
+            "new address with the command above."
+        )
+    else:
+        verify_final_state(
+            args.sensor_ip, bool(config_needed or args.start or args.stop or args.reboot)
+        )
 
     if args.reboot:
         print(f"Rebooting sensor {args.sensor_ip}...", end=" ", flush=True)

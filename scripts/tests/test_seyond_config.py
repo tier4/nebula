@@ -1280,6 +1280,59 @@ def test_missing_required_readback_blocks_writes_before_stop(
         transport.assert_not_called()
 
 
+@pytest.mark.parametrize("network", [["--new-sensor-ip", "192.168.1.5"], ["--mask", "16"]])
+@pytest.mark.parametrize(
+    "other",
+    [
+        ["--return-mode", "Dual"],
+        ["--destination-ip", "192.168.1.4"],
+        ["--data-port", "2374"],
+        ["--frame-rate", "10"],
+        ["--start"],
+        ["--stop"],
+        ["--reboot"],
+        ["--download"],
+    ],
+)
+def test_network_change_is_refused_alongside_other_operations(
+    monkeypatch, cli_environment, capsys, network, other
+):
+    """Every later command would still go to the old --sensor-ip."""
+    monkeypatch.setattr(
+        sys, "argv", ["seyond_config.py", "--sensor-ip", "192.168.1.2", *network, *other]
+    )
+    with pytest.raises(SystemExit) as raised:
+        cli.main()
+    assert raised.value.code != 0
+    assert "rerun with --sensor-ip <new address>" in capsys.readouterr().err
+    for transport in cli_environment:
+        transport.assert_not_called()
+
+
+def test_network_change_alone_sends_set_network_and_points_at_new_address(
+    monkeypatch, cli_environment, capsys
+):
+    http, raw = cli_environment
+    reads = MagicMock(wraps=cli.read_config_info)
+    monkeypatch.setattr(cli, "read_config_info", reads)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["seyond_config.py", "--sensor-ip", "192.168.1.2", "--new-sensor-ip", "192.168.1.5"],
+    )
+    cli.main()
+    # No stop and restart around it: the restart could not reach a moved sensor.
+    http.assert_not_called()
+    assert raw.call_args_list == [
+        call("192.168.1.2", "set_network 192 168 1 5 255 255 255 0 0 0 0 0")
+    ]
+    # The old address is not read back as if it still described the sensor.
+    reads.assert_called_once_with("192.168.1.2")
+    output = capsys.readouterr().out
+    assert "--sensor-ip 192.168.1.5" in output
+    assert "verification skipped" in output
+
+
 def test_declined_network_change_does_not_stop_or_mutate_sensor(monkeypatch, cli_environment):
     monkeypatch.setattr(
         sys,
