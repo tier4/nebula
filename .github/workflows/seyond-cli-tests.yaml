@@ -5,14 +5,20 @@ on:
     paths:
       - scripts/seyond_config.py
       - scripts/tests/**
-      - .github/workflows/seyond-cli-tests.yml
+      # The limits test compares the tool with these driver definitions.
+      - src/nebula_seyond/nebula_seyond/schema/**
+      - src/nebula_seyond/nebula_seyond_common/include/nebula_seyond_common/seyond_common.hpp
+      - .github/workflows/seyond-cli-tests.yaml
       - .github/workflows/actions.lock
   push:
     branches: [main]
     paths:
       - scripts/seyond_config.py
       - scripts/tests/**
-      - .github/workflows/seyond-cli-tests.yml
+      # The limits test compares the tool with these driver definitions.
+      - src/nebula_seyond/nebula_seyond/schema/**
+      - src/nebula_seyond/nebula_seyond_common/include/nebula_seyond_common/seyond_common.hpp
+      - .github/workflows/seyond-cli-tests.yaml
       - .github/workflows/actions.lock
   workflow_dispatch:
 
