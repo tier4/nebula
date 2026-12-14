@@ -13,6 +13,7 @@
 // limitations under the License.
 
 #include "receiver_lifecycle.hpp"
+#include "sensor_state.hpp"
 
 #include <nebula_seyond_hw_interfaces/seyond_hw_interface.hpp>
 
@@ -448,6 +449,16 @@ Status SeyondHwInterface::send_raw_command(
   }
 }
 
+bool SeyondHwInterface::is_contiguous_netmask(const std::string & netmask)
+{
+  const auto octets = parse_ipv4_octets(netmask);
+  if (!octets) return false;
+  uint32_t mask = 0;
+  for (const auto octet : *octets) mask = (mask << 8) | octet;
+  const uint32_t inverse_mask = ~mask;
+  return (inverse_mask & (inverse_mask + 1U)) == 0;
+}
+
 Status SeyondHwInterface::set_network(
   const std::string & sensor_ip, const std::string & netmask, const std::string & gateway)
 {
@@ -457,10 +468,7 @@ Status SeyondHwInterface::set_network(
   if (!source_ip || !network_mask || !gateway_ip) {
     return Status::SENSOR_CONFIG_ERROR;
   }
-  uint32_t mask = 0;
-  for (const auto octet : *network_mask) mask = (mask << 8) | octet;
-  const uint32_t inverse_mask = ~mask;
-  if ((inverse_mask & (inverse_mask + 1U)) != 0) return Status::SENSOR_CONFIG_ERROR;
+  if (!is_contiguous_netmask(netmask)) return Status::SENSOR_CONFIG_ERROR;
 
   std::ostringstream command;
   command << "set_network " << static_cast<int>((*source_ip)[0]) << ' '
@@ -504,21 +512,40 @@ Status SeyondHwInterface::set_reflectance_mode(SeyondReflectanceMode reflectance
 
 Status SeyondHwInterface::set_return_mode(ReturnMode return_mode)
 {
-  int return_val = 0;
+  const auto value = return_mode_value(return_mode);
+  if (!value) return Status::SENSOR_CONFIG_ERROR;
+  return set_attribute("return_mode", std::to_string(*value));
+}
+
+std::optional<int> SeyondHwInterface::return_mode_value(ReturnMode return_mode)
+{
   switch (return_mode) {
     case ReturnMode::STRONGEST:
-      return_val = 1;
-      break;
+      return 1;
     case ReturnMode::DUAL:
-      return_val = 2;
-      break;
+      return 2;
     case ReturnMode::DUAL_LAST_STRONGEST:
-      return_val = 3;
-      break;
+      return 3;
     default:
-      return Status::SENSOR_CONFIG_ERROR;
+      return std::nullopt;
   }
-  return set_attribute("return_mode", std::to_string(return_val));
+}
+
+Status SeyondHwInterface::ensure_network(const SeyondConnectionConfiguration & connection)
+{
+  // The network block is persistent and governs how the sensor is reached, so
+  // it is never written blind: if the current values cannot be read, leave them.
+  std::string reply;
+  if (send_raw_command("get_network", &reply) != Status::OK) return Status::OK;
+  const auto current = detail::parse_network_reply(reply);
+  if (!current) return Status::OK;
+
+  // An unset gateway means "keep the sensor's"; it never clears one.
+  const auto & gateway = connection.gateway.empty() ? current->gateway : connection.gateway;
+  if (current->netmask == connection.netmask && current->gateway == gateway) {
+    return Status::OK;
+  }
+  return set_network(connection.sensor_ip, connection.netmask, gateway);
 }
 util::expected<SeyondCalibrationData, SeyondCalibrationData::Error>
 SeyondHwInterface::get_calibration()
@@ -616,7 +643,7 @@ Status SeyondHwInterface::setup_sensor(const SeyondSensorConfiguration & config)
   if (
     !parse_ipv4_octets(config.connection.sensor_ip) ||
     !parse_ipv4_octets(config.connection.host_ip) ||
-    !parse_ipv4_octets(config.connection.netmask) ||
+    !is_contiguous_netmask(config.connection.netmask) ||
     (!config.connection.gateway.empty() && !parse_ipv4_octets(config.connection.gateway))) {
     return Status::SENSOR_CONFIG_ERROR;
   }
@@ -631,34 +658,61 @@ Status SeyondHwInterface::setup_sensor(const SeyondSensorConfiguration & config)
     http_client_ = std::move(client);
   }
 
-  auto status = set_network(
-    config.connection.sensor_ip, config.connection.netmask,
-    config.connection.gateway.empty() ? std::string{"0.0.0.0"} : config.connection.gateway);
+  // Read each setting first and write only what differs, so a restart does not
+  // rewrite persistent sensor state that is already right.
+  const auto ensure_attribute = [this](const std::string & name, const std::string & value) -> Status {
+    std::string reported;
+    if (get_attribute(name, reported) == Status::OK && detail::setting_matches(reported, value)) {
+      return Status{Status::OK};
+    }
+    return set_attribute(name, value);
+  };
+  const auto i_config_matches =
+    [this](const std::string & section, const std::string & key, const std::string & value) {
+      std::string reply;
+      if (send_raw_command("get_i_config " + section + ' ' + key, &reply) != Status::OK) {
+        return false;
+      }
+      const auto reported = detail::parse_i_config_value(reply, section, key);
+      return reported && detail::setting_matches(*reported, value);
+    };
+
+  auto status = ensure_network(config.connection);
   if (status != Status::OK) {
     return status;
   }
 
-  status = set_attribute("udp_ports_ip", build_udp_ports_ip_value(config.connection));
+  status = ensure_attribute("udp_ports_ip", build_udp_ports_ip_value(config.connection));
   if (status != Status::OK) {
     return status;
   }
 
-  status = set_reflectance_mode(config.reflectance_mode);
+  status = ensure_attribute(
+    "reflectance_mode", std::to_string(static_cast<int>(config.reflectance_mode)));
   if (status != Status::OK) {
     return status;
   }
 
-  status = set_return_mode(config.return_mode);
+  const auto return_value = return_mode_value(config.return_mode);
+  if (!return_value) {
+    return Status::SENSOR_CONFIG_ERROR;
+  }
+  status = ensure_attribute("return_mode", std::to_string(*return_value));
   if (status != Status::OK) {
     return status;
   }
 
-  status = set_time_sync(config.sync_mode);
-  if (status != Status::OK) {
-    return status;
+  if (!i_config_matches(
+        "time", "time_stamping", std::to_string(static_cast<int>(config.sync_mode)))) {
+    status = set_time_sync(config.sync_mode);
+    if (status != Status::OK) {
+      return status;
+    }
   }
 
-  if (config.frame_rate > 0.0) {
+  if (
+    config.frame_rate > 0.0 &&
+    !i_config_matches("motor", "galvo_framerate", format_double(config.frame_rate))) {
     status = set_frame_rate(config.frame_rate);
     if (status != Status::OK) {
       return status;
@@ -670,18 +724,18 @@ Status SeyondHwInterface::setup_sensor(const SeyondSensorConfiguration & config)
     config.vertical_roi != k_seyond_roi_unchanged) {
     std::ostringstream roi_val;
     roi_val << format_double(config.horizontal_roi) << ',' << format_double(config.vertical_roi);
-    status = set_attribute("roi", roi_val.str());
+    status = ensure_attribute("roi", roi_val.str());
     if (status != Status::OK) {
       return status;
     }
   }
 
-  status = set_attribute("enabled", "1");
+  status = ensure_attribute("enabled", "1");
   if (status != Status::OK) {
     return status;
   }
 
-  status = set_attribute("mode", "3");
+  status = ensure_attribute("mode", "3");
   if (status != Status::OK) {
     return status;
   }

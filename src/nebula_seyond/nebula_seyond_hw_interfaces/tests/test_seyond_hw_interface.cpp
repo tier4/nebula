@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "receiver_lifecycle.hpp"
+#include "sensor_state.hpp"
 
 #include <nebula_seyond_hw_interfaces/seyond_hw_interface.hpp>
 
@@ -188,7 +189,11 @@ SeyondSensorConfiguration configuration(SeyondSensorModel model = SeyondSensorMo
 TEST(SeyondTransport, SetupSendsOnlyTheModesEachModelPublishes)
 {
   SensorServer http(true, [](const auto &) { return "OK"; });
-  SensorServer tcp(false, [](const auto &) { return "OK\n\n"; });
+  // The sensor reports a different netmask and gateway, so setup must write them.
+  SensorServer tcp(false, [](const std::string & command) -> std::string {
+    if (command == "get_network") return "IP = 127.0.0.1\nmask = 255.255.255.0\ngateway = 10.0.0.1\n\n";
+    return "OK\n\n";
+  });
 
   // Each model with a rate its documentation allows, and whether it has a second
   // return or an NTP clock. Every model's rate goes to the one key the vendor
@@ -268,6 +273,104 @@ TEST(SeyondTransport, SetupSendsOnlyTheModesEachModelPublishes)
   SeyondHwInterface hw(configuration(), {http.port(), tcp.port()});
   EXPECT_EQ(hw.get_time_sync_configuration(response), Status::OK);
   EXPECT_EQ(response, "OK");
+}
+
+TEST(SeyondSensorState, ParsesEveryNetworkReplyFormat)
+{
+  for (const std::string reply :
+       {R"({"response":{"IPv4":{"IP":"10.0.0.2","NETWORK":"255.255.0.0","GATEWAY":"10.0.0.1"}}})",
+        "IP=10.0.0.2 netmask=255.255.0.0 gateway=10.0.0.1",
+        "[network]\nIP = 10.0.0.2\nmask = 255.255.0.0\ngateway = 10.0.0.1\n"}) {
+    const auto state = detail::parse_network_reply(reply);
+    ASSERT_TRUE(state) << reply;
+    EXPECT_EQ(state->netmask, "255.255.0.0");
+    EXPECT_EQ(state->gateway, "10.0.0.1");
+  }
+  EXPECT_FALSE(detail::parse_network_reply("OK"));
+  EXPECT_FALSE(detail::parse_network_reply(""));
+}
+
+TEST(SeyondSensorState, ComparesOnlyTheFieldsBeingWritten)
+{
+  EXPECT_TRUE(detail::setting_matches("2", "2"));
+  EXPECT_TRUE(detail::setting_matches(" 10.000\n", "10.000000"));
+  EXPECT_TRUE(detail::setting_matches("1.5,-2.5", "1.500000,-2.500000"));
+  // Ports match even when the sensor also reports its destination address.
+  EXPECT_TRUE(detail::setting_matches("2371,2372,2373,10.0.0.5,0,0", "2371,2372,2373"));
+  EXPECT_FALSE(detail::setting_matches("2371,2372", "2371,2372,2373"));
+  EXPECT_FALSE(detail::setting_matches("3", "2"));
+  EXPECT_FALSE(detail::setting_matches("OK", "1"));
+  EXPECT_EQ(
+    detail::parse_i_config_value("[time]\ntime_stamping = 1\n[motor]\nx = 2\n", "time", "time_stamping"),
+    "1");
+  EXPECT_EQ(
+    detail::parse_i_config_value(R"({"response":{"galvo_framerate":10}})", "motor", "galvo_framerate"),
+    "10");
+  EXPECT_FALSE(detail::parse_i_config_value("OK", "time", "time_stamping"));
+}
+
+TEST(SeyondTransport, SetupLeavesSettingsThatAlreadyMatchAlone)
+{
+  auto config = configuration();
+  config.return_mode = ReturnMode::STRONGEST;
+  config.reflectance_mode = SeyondReflectanceMode::REFLECTIVITY;
+  config.sync_mode = SeyondSyncMode::PTP;
+  config.frame_rate = 10.0;
+  config.horizontal_roi = 1.5;
+  config.vertical_roi = -2.5;
+  SensorServer http(true, [](const std::string & request) -> std::string {
+    if (request == "/command/?get_udp_ports_ip") return "0,2372,2373,127.0.0.1";
+    if (request == "/command/?get_reflectance_mode") return "2";
+    if (request == "/command/?get_return_mode") return "1";
+    if (request == "/command/?get_roi") return "1.5,-2.5";
+    if (request == "/command/?get_enabled") return "1";
+    if (request == "/command/?get_mode") return "3";
+    return "OK";
+  });
+  SensorServer tcp(false, [](const std::string & command) -> std::string {
+    if (command == "get_network") return "IP = 127.0.0.1\nmask = 255.0.0.0\ngateway = 127.0.0.1\n\n";
+    if (command == "get_i_config time time_stamping") return "[time]\ntime_stamping = 1\n\n";
+    if (command == "get_i_config motor galvo_framerate") {
+      return R"({"response":{"galvo_framerate":10}})"
+             "\n\n";
+    }
+    return "OK\n\n";
+  });
+  SeyondHwInterface hw(config, {http.port(), tcp.port()});
+  ASSERT_EQ(hw.setup_sensor(config), Status::OK);
+  for (const auto & request : http.requests()) {
+    EXPECT_EQ(request.find("set_"), std::string::npos) << request;
+  }
+  for (const auto & command : tcp.requests()) {
+    EXPECT_EQ(command.rfind("set_", 0), std::string::npos) << command;
+  }
+}
+
+TEST(SeyondTransport, SetupNeverWritesTheNetworkBlindOrClearsAGateway)
+{
+  const auto network_writes = [](const std::string & reply, const std::string & gateway) {
+    SensorServer http(true, [](const auto &) { return "OK"; });
+    SensorServer tcp(false, [reply](const std::string & command) -> std::string {
+      return command == "get_network" ? reply : "OK\n\n";
+    });
+    auto config = configuration();
+    config.connection.gateway = gateway;
+    SeyondHwInterface hw(config, {http.port(), tcp.port()});
+    EXPECT_EQ(hw.setup_sensor(config), Status::OK);
+    std::vector<std::string> writes;
+    for (const auto & command : tcp.requests()) {
+      if (command.rfind("set_network", 0) == 0) writes.push_back(command);
+    }
+    return writes;
+  };
+  // Unreadable: leave the persistent network block alone.
+  EXPECT_TRUE(network_writes("OK\n\n", "127.0.0.1").empty());
+  // Unset gateway: keep the sensor's own while correcting the netmask.
+  EXPECT_EQ(
+    network_writes("IP = 127.0.0.1\nmask = 255.255.255.0\ngateway = 10.1.2.3\n\n", ""),
+    (std::vector<std::string>{"set_network 127 0 0 1 255 0 0 0 10 1 2 3"}));
+  // Already right, including a kept gateway: nothing to write.
+  EXPECT_TRUE(network_writes("IP = 127.0.0.1\nmask = 255.0.0.0\ngateway = 10.1.2.3\n\n", "").empty());
 }
 
 TEST(SeyondTransport, AFalconRoiBeyondItsPublishedTravelNeverReachesTheSensor)
