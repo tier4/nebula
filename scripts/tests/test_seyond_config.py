@@ -542,6 +542,80 @@ def test_raw_command_stream_and_no_response(monkeypatch):
         cli.raw_command("sensor", "get_status")
 
 
+@pytest.mark.parametrize("command", ["reboot 1", "set_i_config time time_stamping 1", "start"])
+@pytest.mark.parametrize("failure", [TimeoutError("timed out"), [b""]])
+def test_raw_command_never_resends_a_command_that_may_have_arrived(monkeypatch, command, failure):
+    """A lost reply does not show whether "reboot 1" was applied; it is not sent again."""
+    connection = mock_socket(monkeypatch, failure if isinstance(failure, list) else [failure])
+    http = MagicMock(return_value="OK")
+    monkeypatch.setattr(cli, "http_get", http)
+    with pytest.raises(OSError, match="not resent"):
+        cli.raw_command("sensor", command)
+    connection.connect.assert_called_once_with(("sensor", 8002))
+    connection.sendall.assert_called_once_with(command.encode() + b"\n")
+    http.assert_not_called()
+
+
+def test_raw_command_retries_a_command_that_never_connected(monkeypatch):
+    connection = mock_socket(monkeypatch, [])
+    connection.connect.side_effect = ConnectionRefusedError("refused")
+    http = MagicMock(return_value="OK")
+    monkeypatch.setattr(cli, "http_get", http)
+    assert cli.raw_command("sensor", "reboot 1") == "OK"
+    connection.sendall.assert_not_called()
+    http.assert_called_once_with("sensor", "/command/?reboot%201", port=8010, as_bytes=False)
+
+
+def test_raw_command_retries_queries_after_a_lost_reply(monkeypatch):
+    connection = mock_socket(monkeypatch, [TimeoutError("timed out")])
+    monkeypatch.setattr(cli, "http_get", MagicMock(return_value="status"))
+    assert cli.raw_command("sensor", "get_status") == "status"
+    connection.connect.assert_called_once_with(("sensor", 8002))
+
+
+@pytest.mark.parametrize(
+    "failure,resent",
+    [
+        (cli.SensorUnreachableError("could not connect"), True),
+        (OSError("Sensor HTTP status 400"), False),
+        ("", False),
+    ],
+)
+def test_raw_command_http_attempt_is_not_repeated_over_tcp(monkeypatch, failure, resent):
+    monkeypatch.setattr(cli, "CONTROL_PORT", 8010)
+    if isinstance(failure, str):
+        http = MagicMock(return_value=failure)
+    else:
+        http = MagicMock(side_effect=failure)
+    monkeypatch.setattr(cli, "http_get", http)
+    connection = mock_socket(monkeypatch, [b"OK\n\n"])
+    if resent:
+        assert cli.raw_command("sensor", "reboot 1") == "OK"
+        connection.sendall.assert_called_once_with(b"reboot 1\n")
+    else:
+        if failure:
+            with pytest.raises(OSError, match="not resent"):
+                cli.raw_command("sensor", "reboot 1")
+        else:
+            # An empty HTTP body may be an acknowledgement; the caller judges it.
+            assert cli.raw_command("sensor", "reboot 1") == ""
+        connection.sendall.assert_not_called()
+    http.assert_called_once()
+
+
+def test_http_reports_whether_any_request_connected(monkeypatch):
+    monkeypatch.setattr(
+        cli.socket, "create_connection", MagicMock(side_effect=ConnectionRefusedError("no"))
+    )
+    monkeypatch.setattr(cli, "urlopen", direct_urlopen)
+    with pytest.raises(cli.SensorUnreachableError):
+        cli.http_get("192.0.2.1", "/command/?reboot%201", port=8010)
+    monkeypatch.setattr(cli, "urlopen", MagicMock(side_effect=OSError("timed out")))
+    with pytest.raises(OSError) as raised:
+        cli.http_get("192.0.2.1", "/command/?reboot%201", port=8010)
+    assert not isinstance(raised.value, cli.SensorUnreachableError)
+
+
 def test_raw_command_http_fallback(monkeypatch):
     monkeypatch.setattr(cli, "CONTROL_PORT", 8010)
     http = MagicMock(return_value="reply")

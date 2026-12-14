@@ -69,6 +69,10 @@ CONTROL_TIMEOUT_SEC = 5
 MAX_HTTP_BYTES = 20 * 1024 * 1024
 
 
+class SensorUnreachableError(OSError):
+    """No connection to the sensor was established, so no command reached it."""
+
+
 def remaining_time(deadline: float) -> float:
     remaining = deadline - time.monotonic()
     if remaining <= 0:
@@ -130,12 +134,13 @@ def urlopen(url: str, timeout: float):
     if parts.scheme != "http" or not parts.hostname or parts.username or parts.password:
         raise OSError("Expected a direct sensor HTTP URL")
     deadline = time.monotonic() + timeout
-    sock = _HttpSocket(
-        socket.create_connection(
+    try:
+        connected = socket.create_connection(
             (parts.hostname, parts.port or 80), timeout=remaining_time(deadline)
-        ),
-        deadline,
-    )
+        )
+    except OSError as error:
+        raise SensorUnreachableError(f"could not connect: {error}") from error
+    sock = _HttpSocket(connected, deadline)
     connection = http.client.HTTPConnection(parts.hostname, parts.port or 80)
     connection.sock = sock
     try:
@@ -449,10 +454,20 @@ def download_binary_file(sensor_ip: str, cmd: str, filename: str) -> bool:
     return False
 
 
+def is_query(cmd: str) -> bool:
+    """Whether a control command only reads, so sending it twice changes nothing."""
+    return cmd.lstrip().startswith("get_")
+
+
 def raw_command(sensor_ip: str, cmd: str) -> str:
     ports_to_try = [CONTROL_PORT, HTTP_PORT]
     errors = []
     ports_to_try = list(dict.fromkeys(ports_to_try))
+    # A command that changes the sensor is sent at most once. After an attempt that
+    # may have reached the sensor, a timeout or a lost reply does not show whether
+    # it was applied, and sending it again could apply it twice ("reboot 1", for
+    # one). Only an attempt that never connected is retried on another transport.
+    retry_safe = is_query(cmd)
 
     for port in ports_to_try:
         try:
@@ -462,14 +477,21 @@ def raw_command(sensor_ip: str, cmd: str) -> str:
                     response = http_get(
                         sensor_ip, f"/command/?{quote(cmd, safe='')}", port=port, as_bytes=False
                     )
-                    if response:
+                    if response or not retry_safe:
                         return response
-                except OSError:
-                    pass
+                except SensorUnreachableError as error:
+                    errors.append(f"port {port} HTTP: {error}")
+                except OSError as error:
+                    if not retry_safe:
+                        raise
+                    errors.append(f"port {port} HTTP: {error}")
 
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
                 s.settimeout(CONTROL_TIMEOUT_SEC)
-                s.connect((sensor_ip, port))
+                try:
+                    s.connect((sensor_ip, port))
+                except OSError as error:
+                    raise SensorUnreachableError(f"could not connect: {error}") from error
                 s.sendall(cmd.encode("utf-8") + b"\n")
 
                 reply = bytearray()
@@ -491,9 +513,16 @@ def raw_command(sensor_ip: str, cmd: str) -> str:
                 if reply:
                     resp = reply.decode("utf-8").strip()
                     return resp
-                errors.append(f"port {port}: empty response")
+                raise OSError("empty response")
+        except SensorUnreachableError as error:
+            errors.append(f"port {port}: {error}")
         except (OSError, UnicodeError) as error:
             errors.append(f"port {port}: {error}")
+            if not retry_safe:
+                raise OSError(
+                    f"Sensor control failed: {'; '.join(errors)} (not resent, because "
+                    f"the sensor may already have received {cmd!r})"
+                ) from error
 
     raise OSError(f"Sensor control failed: {'; '.join(errors)}")
 
@@ -509,6 +538,7 @@ def http_get(
         ports_to_try = list(dict.fromkeys(ports_to_try))
 
     errors = []
+    reached = False
     for port in ports_to_try:
         url = f"http://{sensor_ip}:{port}{path_and_query}"
         try:
@@ -532,9 +562,13 @@ def http_get(
                 else:
                     return data
         except (OSError, http.client.HTTPException) as error:
+            reached = reached or not isinstance(error, SensorUnreachableError)
             errors.append(f"port {port}: {error}")
 
-    raise OSError(f"Sensor HTTP request failed: {'; '.join(errors)}")
+    # Report whether any request may have reached the sensor, so a caller knows
+    # whether it may safely send a command again some other way.
+    failure = OSError if reached else SensorUnreachableError
+    raise failure(f"Sensor HTTP request failed: {'; '.join(errors)}")
 
 
 def get_http_attribute(sensor_ip: str, name: str) -> str:
