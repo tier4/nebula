@@ -99,6 +99,10 @@ private:
     const std::string & sensor_ip, const std::string & netmask, const std::string & gateway);
   Status set_reflectance_mode(SeyondReflectanceMode reflectance_mode);
   Status set_return_mode(ReturnMode return_mode);
+  static std::optional<int> return_mode_value(ReturnMode return_mode);
+  static bool is_contiguous_netmask(const std::string & netmask);
+  /// Bring netmask and gateway to the configuration without writing blind.
+  Status ensure_network(const SeyondConnectionConfiguration & connection);
   Status set_time_sync(SeyondSyncMode sync_mode);
   Status set_frame_rate(double frame_rate);
   bool requires_direct_start_command() const;
