@@ -18,7 +18,7 @@
 // Deterministic, deliberately non-uniform angle tables shared by the reference
 // generator and the reference test. Both sides build the same bytes from this
 // header, so the committed fixture only needs to carry packets and points.
-// Every entry differs from its neighbours in facet, set, receiver and encoder
+// Every entry differs from its neighbors in facet, set, receiver and encoder
 // position, so an indexing mistake moves points instead of hiding in a
 // constant table.
 

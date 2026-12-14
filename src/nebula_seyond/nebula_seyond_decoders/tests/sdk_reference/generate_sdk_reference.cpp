@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+// cspell:ignore innoblock innocoblock SEYREF
+
 // Regenerates tests/data/sdk_reference.bin by running synthetic packets through
 // the vendor SDK's own point conversion. Built only when SEYOND_SDK_DIR names a
 // local SDK checkout whose sdk_common and utils libraries are already built;

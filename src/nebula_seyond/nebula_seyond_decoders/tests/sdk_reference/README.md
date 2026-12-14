@@ -1,10 +1,12 @@
 # Vendor SDK reference points
 
+<!-- cspell:ignore innolidarsdkcommon innolidarutils DSEYOND -->
+
 `tests/data/sdk_reference.bin` holds synthetic packets for every supported
 model, packet layout and return mode, together with the points the vendor
 SDK's own conversion produces for them. `test_seyond_sdk_reference` decodes
 the same packets with the same angle tables and requires every point to land
-within a millimetre of the SDK's, on the same line.
+within a millimeter of the SDK's, on the same line.
 
 The angle tables come from `synthetic_angle_tables.hpp`, which both sides
 share. They vary with facet, set, receiver and encoder position, so an

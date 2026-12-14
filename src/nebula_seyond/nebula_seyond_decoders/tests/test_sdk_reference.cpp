@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+// cspell:ignore SEYREF
+
 // Replays packets whose points were computed by the vendor SDK's own
 // conversion (tests/data/sdk_reference.bin, produced by
 // tests/sdk_reference/generate_sdk_reference.cpp) and requires the Nebula
@@ -165,7 +167,7 @@ std::vector<Located> sorted_by_range(std::vector<Located> points)
   return points;
 }
 
-// Same-precision trigonometry gives sub-millimetre agreement; anything wrong in
+// Same-precision trigonometry gives sub-millimeter agreement; anything wrong in
 // an angle, table index or correction moves points by far more than this.
 constexpr double tolerance_m = 1e-3;
 
