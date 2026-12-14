@@ -34,6 +34,7 @@
   <test_depend>ament_cmake_pytest</test_depend>
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>nebula_hesai</test_depend>
+  <test_depend>nebula_seyond</test_depend>
   <test_depend>python3-pytest</test_depend>
   <test_depend>rosbag2_py</test_depend>
   <test_depend>rosbag2_storage_default_plugins</test_depend>
