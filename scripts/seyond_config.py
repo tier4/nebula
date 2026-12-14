@@ -858,16 +858,12 @@ def apply_measurement_configuration(
             str(REFLECTANCE_MODE_NAME_TO_VALUE[args.reflectance_mode]),
         )
     if args.time_sync is not None:
-        reply = raw_command(
-            sensor_ip, f"set_i_config time time_stamping {SYNC_MODE_NAME_TO_VALUE[args.time_sync]}"
-        )
-        if not reply or reply.lower().startswith(("error", "fail")):
-            raise RuntimeError(f"Time sync configuration failed: {reply!r}")
+        command = f"set_i_config time time_stamping {SYNC_MODE_NAME_TO_VALUE[args.time_sync]}"
+        require_command_reply(raw_command(sensor_ip, command), command)
     if args.frame_rate is not None:
         section, key = FRAME_RATE_CONFIG_KEY
-        reply = raw_command(sensor_ip, f"set_i_config {section} {key} {args.frame_rate:.6f}")
-        if not reply or reply.lower().startswith(("error", "fail")):
-            raise RuntimeError(f"Frame rate configuration failed: {reply!r}")
+        command = f"set_i_config {section} {key} {args.frame_rate:.6f}"
+        require_command_reply(raw_command(sensor_ip, command), command)
     if args.horizontal_roi is not None or args.vertical_roi is not None:
         horizontal, vertical = float(horizontal_roi), float(vertical_roi)
         set_http_attribute(sensor_ip, "roi", f"{horizontal:.6f},{vertical:.6f}")
@@ -1758,9 +1754,15 @@ def main() -> None:
         print(table)
 
 
-if __name__ == "__main__":
+def run() -> int:
+    """Run the utility and turn an expected failure into a message and exit status."""
     try:
         main()
     except (OSError, ValueError) as error:
         print(f"Sensor configuration failed: {error}", file=sys.stderr)
-        sys.exit(1)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(run())
