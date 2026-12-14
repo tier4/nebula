@@ -52,6 +52,10 @@ or supplied explicitly. In particular:
   before sending the network command.
 - Starting, or automatically restarting after a configuration change, requires the
   data port. Unavailable UDP settings are never substituted into a restart command.
+- A configuration change stops the point cloud output first. If any later step fails
+  (or is interrupted), the utility still attempts the same restart before exiting
+  nonzero, and states plainly when that restart failed and the output is still
+  disabled.
 
 A requested setting is checked against what the model's documentation publishes
 and refused before any command is sent, because the control plane acknowledges
