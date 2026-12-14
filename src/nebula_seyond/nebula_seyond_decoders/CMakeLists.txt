@@ -45,6 +45,8 @@ if(BUILD_TESTING)
     PRIVATE SEYOND_SDK_REFERENCE_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/tests/data/sdk_reference.bin")
   target_link_libraries(test_seyond_sdk_reference nebula_seyond_decoders)
 
+  # cspell:ignore innolidarsdkcommon innolidarutils libinnolidarsdkcommon libinnolidarutils pthread
+  # cspell:ignore DGENERATOR DOUTPUT DEXPECTED
   # Optional: point SEYOND_SDK_DIR at a local, built vendor SDK checkout to
   # rebuild the generator and check that the committed fixture is current.
   set(SEYOND_SDK_DIR "" CACHE PATH "Local vendor SDK checkout used to regenerate the reference")
