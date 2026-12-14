@@ -481,6 +481,13 @@ def test_unsupported_options_and_invalid_types(case, option, value):
         SeyondDecoder(invalid)
 
 
+@pytest.mark.parametrize("option", ["point_filters", "min_range", "fov"])
+def test_unsupported_options_are_named(case, option):
+    _, parameters, _, _ = case
+    with pytest.raises(ValueError, match=f"^SeyondDecoder does not support {option}$"):
+        SeyondDecoder(parameters | {option: 1})
+
+
 @pytest.mark.parametrize("value", [None, 42, []])
 def test_calibration_path_requires_string(value):
     with pytest.raises(ValueError, match="string"):

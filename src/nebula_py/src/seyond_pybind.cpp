@@ -76,7 +76,7 @@ public:
     } else if (type == "nebula_msgs/msg/NebulaPackets") {
       packets = deserialize<nebula_msgs::msg::NebulaPackets>(data).packets;
     } else {
-      throw py::type_error("Unsupported directional packet message type");
+      throw py::type_error("Expected a NebulaPacket or NebulaPackets message type, got " + type);
     }
     auto previous = last_stamp_;
     for (const auto & packet : packets) {

@@ -1,7 +1,7 @@
 # Copyright 2026 TIER IV, Inc.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Node-free offline adapters for the directional Seyond decoders."""
+"""Python interface to the Seyond decoder, for offline use."""
 
 from types import MappingProxyType
 
@@ -27,10 +27,10 @@ _TYPE_NAMES = {message: name for name, message in _MESSAGE_TYPES.items()}
 
 def _configuration(parameters, native_type, settings):
     if parameters.get("point_filters"):
-        raise ValueError("Directional Python decoders do not yet support point_filters")
+        raise ValueError("SeyondDecoder does not support point_filters")
     for key in ("min_range", "max_range", "cloud_min_angle", "cloud_max_angle", "fov"):
         if key in parameters:
-            raise ValueError(f"Directional Python decoders do not yet support {key}")
+            raise ValueError(f"SeyondDecoder does not support {key}")
     config = native_type()
     for key, default in settings.items():
         if key not in parameters and default is None:
@@ -45,7 +45,7 @@ def _configuration(parameters, native_type, settings):
     return config
 
 
-class _DirectionalDecoder:
+class _NebulaPacketDecoder:
     def decode(self, packets, message_type=None):
         """Decode packet objects or CDR bytes without creating a ROS context.
 
@@ -84,7 +84,7 @@ class _DirectionalDecoder:
         self._impl.reset()
 
 
-class SeyondDecoder(_DirectionalDecoder):
+class SeyondDecoder(_NebulaPacketDecoder):
     """Decode FalconK, RobinW, RobinE1X or HummingbirdD1 using the native decoder.
 
     calibration_file is a local angle table or supported calibration container.
