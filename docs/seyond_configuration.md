@@ -84,6 +84,15 @@ address checks `lidar_util` makes: the IP may not begin with 0 or 255 or be its
 own subnet's network or broadcast address, the netmask may not be all zero, and
 a gateway must sit inside the subnet without being the sensor itself.
 
+The sensor may stop answering at `--sensor-ip` as soon as its network changes, and
+nothing tells the utility when that happens. A network change (`--new-sensor-ip`,
+`--mask`, `--gateway`) is therefore made on its own: combining it with any other
+change, `--start`, `--stop`, `--reboot` or `--download` is refused before the sensor
+is contacted. The point cloud output is not stopped and restarted around it, and
+the old address is not read back as final verification. Instead the utility prints
+the command to rerun with `--sensor-ip <new address>`, to confirm the change and
+make any further ones.
+
 Unrelated missing fields do not block independent operations. Network changes require
 confirmation; EOF cancels them. Attribute list values retain literal commas for older
 firmware, while query/request delimiters and control characters are percent-encoded.
