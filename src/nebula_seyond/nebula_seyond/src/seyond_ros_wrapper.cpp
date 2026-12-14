@@ -18,6 +18,7 @@
 #include <nebula_seyond/hw_monitor_wrapper.hpp>
 #include <nebula_seyond/seyond_ros_wrapper.hpp>
 #include <nebula_seyond_decoders/seyond_decoder_settings.hpp>
+#include <nebula_core_common/util/string_conversions.hpp>
 #include <rclcpp/rclcpp.hpp>
 
 #include <diagnostic_msgs/msg/diagnostic_status.hpp>
@@ -40,7 +41,7 @@ namespace nebula::ros
 
 namespace
 {
-// SDK 3.103.8 InnoTimestampSyncType / InnoLidarStatus wire values.
+// Vendor InnoTimestampSyncType / InnoLidarStatus wire values.
 constexpr uint8_t k_ptp_initializing = 6;
 constexpr uint8_t k_ptp_locked = 7;
 constexpr uint8_t k_ptp_unlocked = 8;
@@ -185,10 +186,14 @@ SeyondRosWrapper::SeyondRosWrapper(const rclcpp::NodeOptions & options)
     try {
       hw_interface_wrapper_ = std::make_unique<SeyondHwInterfaceWrapper>(this, config_ptr);
       hw_interface_ = hw_interface_wrapper_->hw_interface();
-      hw_interface_->register_scan_callback(
+      const auto registered = hw_interface_->register_scan_callback(
         std::bind(
           &SeyondRosWrapper::receive_packet_callback, this, std::placeholders::_1,
           std::placeholders::_2));
+      if (registered != Status::OK) {
+        throw std::runtime_error(
+          "Could not register the packet callback: " + util::to_string(registered));
+      }
       if (config_.setup_sensor) {
         hw_monitor_wrapper_ = std::make_unique<SeyondHwMonitorWrapper>(
           this, diagnostic_updater_, hw_interface_, config_ptr);
@@ -597,7 +602,7 @@ void SeyondRosWrapper::declare_parameters()
   declare_parameter<std::string>("multicast_ip", "", descriptor);
   declare_parameter<std::string>("sensor_ip", "172.168.1.10", descriptor);
   declare_parameter<std::string>("netmask", "255.255.255.0", descriptor);
-  declare_parameter<std::string>("gateway", "0.0.0.0", descriptor);
+  declare_parameter<std::string>("gateway", "", descriptor);
   declare_parameter<int>("udp_port", 8010, descriptor);
   declare_parameter<int>("udp_message_port", 8010, descriptor);
   declare_parameter<int>("udp_status_port", 8010, descriptor);
@@ -605,6 +610,7 @@ void SeyondRosWrapper::declare_parameters()
   declare_parameter<bool>("use_sensor_time", false, param_read_write());
   declare_parameter<std::string>("frame_id", "seyond", param_read_write());
   declare_parameter<bool>("setup_sensor", true, descriptor);
+  declare_parameter<bool>("retry_hw", true, descriptor);
   declare_parameter<std::string>("return_mode", "Single", param_read_write());
   declare_parameter<std::string>("reflectance_mode", "Reflectivity", param_read_write());
   declare_parameter<std::string>("time_sync", "Host", param_read_write());

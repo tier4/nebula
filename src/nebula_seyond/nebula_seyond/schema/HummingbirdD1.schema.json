@@ -45,6 +45,9 @@
         "setup_sensor": {
           "$ref": "lidar_seyond.json#/definitions/setup_sensor"
         },
+        "retry_hw": {
+          "$ref": "../../../nebula_core/nebula_core_ros/schema/hardware.json#/definitions/retry_hw"
+        },
         "return_mode": {
           "type": "string",
           "enum": ["Single"],
@@ -103,6 +106,7 @@
         "use_sensor_time",
         "frame_id",
         "setup_sensor",
+        "retry_hw",
         "return_mode",
         "reflectance_mode",
         "time_sync",
