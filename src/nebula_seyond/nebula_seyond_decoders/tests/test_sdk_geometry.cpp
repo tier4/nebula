@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstring>
 #include <set>
+#include <type_traits>
 #include <vector>
 
 namespace nebula::drivers
@@ -25,7 +26,7 @@ NebulaPointCloudPtr decode(
 {
   Header header{};
   header.common.magic_number = 0x176a;
-  header.common.major_version = 4;
+  header.common.major_version = std::is_same_v<Header, SeyondFalconDataPacket> ? 1 : 4;  // short header is protocol 1
   header.common.size = sizeof(header) + sizeof(block);
   header.common.ts_start_us = 1000000;
   header.type = type;

@@ -15,6 +15,7 @@
 #include <nebula_seyond_decoders/falcon_nps_adjustment.hpp>
 #include <nebula_seyond_decoders/packet_validation.hpp>
 #include <nebula_seyond_decoders/robin_e2x_nps_adjustment.hpp>
+#include <nebula_seyond_decoders/robin_elite_nps_adjustment.hpp>
 #include <nebula_seyond_decoders/robin_w_nps_adjustment.hpp>
 #include <nebula_seyond_decoders/seyond_decoder.hpp>
 #include <nebula_seyond_decoders/seyond_decoder_settings.hpp>
@@ -50,6 +51,7 @@ const int polygon_table_size = 65;
 const int robinw_max_set_number = 6;
 const int robine_lite_max_set_number = 12;
 const int robine2x_max_set_number = 24;
+const int robin_elite_primary_lines = 96;
 const int max_receiver_in_set = 8;
 const int hummingbird_table_width = 256;
 const int hummingbird_table_height = 192;
@@ -84,10 +86,13 @@ const int robinw_v_angle_diff_base = 240;
 const int robine1x_inset_line_offset = 18;
 constexpr double packet_angle_units_per_degree = 32768.0 / 180.0;
 const uint8_t item_type_sphere_pointcloud = 1;
-const uint8_t item_type_robine_sphere_pointcloud = 5;
 const uint8_t item_type_robinw_sphere_pointcloud = 7;
 const uint8_t item_type_robinw_compact_pointcloud = 13;
+// The Robin E1X is the Robin Elite: its compact item type and 12-set angle table.
+const uint8_t item_type_robinelite_compact_pointcloud = 16;
 const uint8_t item_type_robine2x_compact_pointcloud = 19;
+// Protocol 1 data packets carry the shorter header that lacks the reserved tail.
+const uint8_t protocol_v1_major_version = 1;
 const uint8_t item_type_hummingbird_compact_pointcloud = 22;
 constexpr size_t compact_channel_count = 8;
 const int falcon_nps_table_shift = 9;
@@ -230,6 +235,9 @@ std::array<AngleHV, compact_channel_count> interpolate_robin_compact_angles(
     case robinw_max_set_number:
       return interpolate_robin_compact_angles_impl<robinw_max_set_number>(
         header, angle_hv_table, max_set_number);
+    case robine_lite_max_set_number:
+      return interpolate_robin_compact_angles_impl<robine_lite_max_set_number>(
+        header, angle_hv_table, max_set_number);
     case robine2x_max_set_number:
       return interpolate_robin_compact_angles_impl<robine2x_max_set_number>(
         header, angle_hv_table, max_set_number);
@@ -278,13 +286,10 @@ int padded_robin_entry(const double (&row)[N], int index)
            : 0;
 }
 
-RobinAdjustment interpolate_robin_w_adjustment(int h_angle, uint32_t scan_id)
+/// Blend one quantized correction row at a packet angle, as the SDK's Robin lookup does.
+template <size_t N>
+double blend_robin_row(const double (&row)[N], int h_angle)
 {
-  RobinAdjustment adjustment{};
-  if (scan_id >= 192) {
-    return adjustment;
-  }
-
   int adjusted_h_angle = h_angle + (robin_nps_effective_half_size << robin_nps_table_shift);
   int h_index = adjusted_h_angle >> robin_nps_table_shift;
   h_index &= (robin_nps_table_size - 1);
@@ -294,49 +299,41 @@ RobinAdjustment interpolate_robin_w_adjustment(int h_angle, uint32_t scan_id)
 
   const int h_offset = adjusted_h_angle & robin_nps_table_mask;
   const int h_offset2 = robin_nps_table_step - h_offset;
+  const int u = padded_robin_entry(row, h_index);
+  const int v = padded_robin_entry(row, h_index + 1);
+  const int blended =
+    (u * h_offset2 + v * h_offset + robin_nps_table_half_step) >> robin_nps_table_shift;
+  return blended * robin_nps_adjustment_unit_meters;
+}
 
-  const auto interpolate_axis = [&](size_t axis) {
-    const auto & row = robin_w_ps_to_nps_adjustment[axis][scan_id];
-    const int u = padded_robin_entry(row, h_index);
-    const int v = padded_robin_entry(row, h_index + 1);
-    const int blended =
-      (u * h_offset2 + v * h_offset + robin_nps_table_half_step) >> robin_nps_table_shift;
-    return blended * robin_nps_adjustment_unit_meters;
-  };
-
-  adjustment.x = interpolate_axis(0);
-  adjustment.y = interpolate_axis(1);
-  adjustment.z = interpolate_axis(2);
-  return adjustment;
+/// Look up a per-line correction table; lines outside the table get no correction.
+template <size_t Lines, size_t N>
+RobinAdjustment interpolate_robin_adjustment(
+  const double (&table)[3][Lines][N], int h_angle, uint32_t line)
+{
+  if (line >= Lines) {
+    return {};
+  }
+  return {
+    blend_robin_row(table[0][line], h_angle), blend_robin_row(table[1][line], h_angle),
+    blend_robin_row(table[2][line], h_angle)};
 }
 
 RobinAdjustment interpolate_robin_e2x_adjustment(int h_angle)
 {
-  RobinAdjustment adjustment{};
+  // The E2X table has one row for every line.
+  return {
+    blend_robin_row(robin_e2x_ps_to_nps_adjustment[0], h_angle),
+    blend_robin_row(robin_e2x_ps_to_nps_adjustment[1], h_angle),
+    blend_robin_row(robin_e2x_ps_to_nps_adjustment[2], h_angle)};
+}
 
-  int adjusted_h_angle = h_angle + (robin_nps_effective_half_size << robin_nps_table_shift);
-  int h_index = adjusted_h_angle >> robin_nps_table_shift;
-  h_index &= (robin_nps_table_size - 1);
-  if (h_index > robin_nps_table_size - 2) {
-    h_index = robin_nps_table_size - 2;
-  }
-
-  const int h_offset = adjusted_h_angle & robin_nps_table_mask;
-  const int h_offset2 = robin_nps_table_step - h_offset;
-
-  const auto interpolate_axis = [&](size_t axis) {
-    const auto & row = robin_e2x_ps_to_nps_adjustment[axis];
-    const int u = padded_robin_entry(row, h_index);
-    const int v = padded_robin_entry(row, h_index + 1);
-    const int blended =
-      (u * h_offset2 + v * h_offset + robin_nps_table_half_step) >> robin_nps_table_shift;
-    return blended * robin_nps_adjustment_unit_meters;
-  };
-
-  adjustment.x = interpolate_axis(0);
-  adjustment.y = interpolate_axis(1);
-  adjustment.z = interpolate_axis(2);
-  return adjustment;
+/// The SDK reports corrections in its (up, right, forward) frame.
+void apply_robin_adjustment(const RobinAdjustment & adjustment, float & x, float & y, float & z)
+{
+  x = static_cast<float>(x + adjustment.z);
+  y = static_cast<float>(y - adjustment.y);
+  z = static_cast<float>(z + adjustment.x);
 }
 
 }  // namespace
@@ -388,17 +385,15 @@ bool SeyondDecoder::admit_packet(uint64_t index, bool first, size_t maximum_poin
 
 bool SeyondDecoder::has_compact_calibration() const
 {
-  // Each minimum includes angle_hv_table_header_size plus exactly the table type
-  // reinterpreted by its parser: RobinWTableType, interpolate_polygon_table's
-  // TableType with 24 sets of 8 receivers for E1X, or Hummingbird's
-  // TableType[height][width]. Enhanced E1X uses the smaller RobinETableType.
-  // RobinW validates scan_id/facet before decoding; E1X uses modulo-24 indexing
-  // and a length gate, while Hummingbird checks scan_id/scan_idx in its parser.
+  // Each minimum is angle_hv_table_header_size plus the table its parser reads:
+  // Robin W has 6 sets, the Robin E1X (Elite) 12, and Hummingbird a 192 x 256 grid.
+  // E1X firmware that streams E2X compact items needs the 24-set table, which
+  // parse_robin_compact checks per packet.
   switch (config_.sensor_model) {
     case SeyondSensorModel::ROBIN_W:
       return calibration_.angle_hv_table.size() >= robinw_table_min_size;
     case SeyondSensorModel::ROBIN_E1X:
-      return calibration_.angle_hv_table.size() >= robine2x_table_min_size;
+      return calibration_.angle_hv_table.size() >= robine_lite_table_min_size;
     case SeyondSensorModel::HUMMINGBIRD_D1:
       return calibration_.angle_hv_table.size() >= hummingbird_table_min_size;
     default:
@@ -480,15 +475,17 @@ SeyondPacketDecodeResult SeyondDecoder::unpack(
 
   switch (config_.sensor_model) {
     case SeyondSensorModel::FALCON_K: {
+      // Protocol 1 packets use the short header; later protocols add a reserved
+      // tail before the payload. Both share every field the decoder reads.
       const auto * packet = reinterpret_cast<const SeyondFalconDataPacket *>(packet_data.data());
-      if (
-        packet->common.size < sizeof(SeyondFalconDataPacket) ||
-        packet->common.size > packet_data.size()) {
+      const size_t header_size = packet->common.major_version == protocol_v1_major_version
+                                   ? sizeof(SeyondFalconDataPacket)
+                                   : sizeof(SeyondDataPacket);
+      if (packet->common.size < header_size || packet->common.size > packet_data.size()) {
         ++telemetry_.invalid_packets;
         return {0, 0, false};
       }
-      const auto payload_size =
-        static_cast<size_t>(packet->common.size) - sizeof(SeyondFalconDataPacket);
+      const auto payload_size = static_cast<size_t>(packet->common.size) - header_size;
       const auto required_payload_size =
         static_cast<uint64_t>(packet->item_number) * static_cast<uint64_t>(packet->item_size);
       if (required_payload_size > payload_size) {
@@ -522,7 +519,7 @@ SeyondPacketDecodeResult SeyondDecoder::unpack(
         packet_index, is_first_sub_frame, packet_start_timestamp_ns, receive_timestamp_ns);
 
       initial_points = current_scan_cloud_->size();
-      parse_falcon_k(packet);
+      parse_falcon_k(packet, packet_data.data() + header_size);
       break;
     }
     case SeyondSensorModel::ROBIN_W:
@@ -555,17 +552,15 @@ SeyondPacketDecodeResult SeyondDecoder::unpack(
                            (packet->type == item_type_robinw_compact_pointcloud &&
                             is_supported_compact_item_size(packet->item_size));
       } else if (config_.sensor_model == SeyondSensorModel::ROBIN_E1X) {
-        supported_layout = (packet->type == item_type_robine_sphere_pointcloud &&
-                            (packet->item_size == sizeof(SeyondEnBlock) ||
-                             packet->item_size == sizeof(SeyondEnBlockDual))) ||
-                           (packet->type == item_type_robine2x_compact_pointcloud &&
-                            is_supported_compact_item_size(packet->item_size));
+        // The vendor conversion only defines compact point clouds for this model.
+        supported_layout = (packet->type == item_type_robinelite_compact_pointcloud ||
+                            packet->type == item_type_robine2x_compact_pointcloud) &&
+                           is_supported_compact_item_size(packet->item_size);
       } else {
         supported_layout = packet->type == item_type_hummingbird_compact_pointcloud &&
                            is_supported_compact_item_size(packet->item_size);
       }
-      const bool enhanced = packet->type == item_type_robinw_sphere_pointcloud ||
-                            packet->type == item_type_robine_sphere_pointcloud;
+      const bool enhanced = packet->type == item_type_robinw_sphere_pointcloud;
       const size_t returns = enhanced ? (packet->item_size == sizeof(SeyondEnBlockDual) ? 2U : 1U)
                                       : compact_return_count(packet->item_size);
       supported_layout =
@@ -613,7 +608,7 @@ SeyondPacketDecodeResult SeyondDecoder::unpack(
       if (config_.sensor_model == SeyondSensorModel::HUMMINGBIRD_D1) {
         parse_hummingbird_d1(packet);
       } else if (enhanced) {
-        parse_robin_w_e1x(packet);
+        parse_robin_w_sphere(packet);
       } else {
         parse_robin_compact(packet);
       }
@@ -636,9 +631,8 @@ SeyondPacketDecodeResult SeyondDecoder::unpack(
   return {packet_start_timestamp_ns, points_unpacked, scan_complete};
 }
 
-void SeyondDecoder::parse_falcon_k(const SeyondFalconDataPacket * packet)
+void SeyondDecoder::parse_falcon_k(const SeyondFalconDataPacket * packet, const uint8_t * payload)
 {
-  const auto * payload = reinterpret_cast<const uint8_t *>(packet) + sizeof(SeyondFalconDataPacket);
   const uint64_t packet_start_timestamp_ns = packet_timestamp_us_to_ns(packet->common.ts_start_us);
   const uint32_t return_count = packet->item_size == sizeof(SeyondBlockDual) ? 2U : 1U;
   const uint32_t channel_count = 4U;
@@ -705,32 +699,18 @@ void SeyondDecoder::parse_falcon_k(const SeyondFalconDataPacket * packet)
   }
 }
 
-void SeyondDecoder::parse_robin_w_e1x(const SeyondDataPacket * packet)
+void SeyondDecoder::parse_robin_w_sphere(const SeyondDataPacket * packet)
 {
+  // Sphere blocks carry each channel's beam angle directly; the angle table
+  // only applies to compact blocks, whose header holds encoder positions.
   const auto * payload = reinterpret_cast<const uint8_t *>(packet) + sizeof(SeyondDataPacket);
   const uint64_t packet_start_timestamp_ns = packet_timestamp_us_to_ns(packet->common.ts_start_us);
 
   const double radians_per_packet_angle_unit = M_PI / 32768.0;
   const double meter_per_unit = 1.0 / 400.0;
-
-  const bool is_robin_w = (config_.sensor_model == SeyondSensorModel::ROBIN_W);
-  const bool is_robin_e1x = (config_.sensor_model == SeyondSensorModel::ROBIN_E1X);
-
-  int v_base = 0;
-  int max_set = robinw_max_set_number;
-  size_t table_min_size = robinw_table_min_size;
-
-  if (is_robin_w) {
-    v_base = (calibration_.v_angle_offset != 0.0) ? static_cast<int>(calibration_.v_angle_offset)
-                                                  : robinw_v_angle_diff_base;
-    max_set = robinw_max_set_number;
-    table_min_size = robinw_table_min_size;
-  } else if (is_robin_e1x) {
-    max_set = robine_lite_max_set_number;
-    table_min_size = robine_lite_table_min_size;
-  }
-
-  bool use_calibration = (calibration_.angle_hv_table.size() >= table_min_size);
+  const int v_base = (calibration_.v_angle_offset != 0.0)
+                       ? static_cast<int>(calibration_.v_angle_offset)
+                       : robinw_v_angle_diff_base;
 
   for (uint32_t i = 0; i < packet->item_number; ++i) {
     const auto * block_ptr =
@@ -751,52 +731,17 @@ void SeyondDecoder::parse_robin_w_e1x(const SeyondDataPacket * packet)
                            : point.intensity;
       uint8_t intensity = static_cast<uint8_t>((std::min<uint32_t>(raw_val, 4095) * 255) / 4095);
 
-      int32_t h_angle_raw, v_angle_raw;
-
-      if (use_calibration) {
-        int h_offset_total = header.h_angle - polygon_min_angle;
-        if (h_offset_total < 0) h_offset_total = 0;
-        int h_idx = std::min(polygon_table_size - 2, h_offset_total >> encoder_table_shift);
-        int h_offset = h_offset_total & encoder_table_mask;
-        int h_offset2 = encoder_table_step - h_offset;
-        int set_num = header.scan_id % max_set;
-        if (is_robin_w) {
-          using RobinWTableType = AngleHV[polygon_max_facets][polygon_table_size]
-                                         [robinw_max_set_number][max_receiver_in_set];
-          const auto & table = *reinterpret_cast<const RobinWTableType *>(
-            calibration_.angle_hv_table.data() + angle_hv_table_header_size);
-          const AngleHV & b1 = table[header.facet][h_idx][set_num][channel];
-          const AngleHV & b2 = table[header.facet][h_idx + 1][set_num][channel];
-          h_angle_raw = (b1.h * h_offset2 + b2.h * h_offset) >> encoder_table_shift;
-          v_angle_raw = (b1.v * h_offset2 + b2.v * h_offset) >> encoder_table_shift;
-        } else {
-          using RobinETableType = AngleHV[polygon_max_facets][polygon_table_size]
-                                         [robine_lite_max_set_number][max_receiver_in_set];
-          const auto & table = *reinterpret_cast<const RobinETableType *>(
-            calibration_.angle_hv_table.data() + angle_hv_table_header_size);
-          const AngleHV & b1 = table[header.facet][h_idx][set_num][channel];
-          const AngleHV & b2 = table[header.facet][h_idx + 1][set_num][channel];
-          h_angle_raw = (b1.h * h_offset2 + b2.h * h_offset) >> encoder_table_shift;
-          v_angle_raw = (b1.v * h_offset2 + b2.v * h_offset) >> encoder_table_shift;
-        }
-
-        if (is_robin_e1x && header.scan_id >= static_cast<uint32_t>(max_set)) {
-          v_angle_raw += robine1x_inset_line_offset;
-        }
-      } else {
-        h_angle_raw = header.h_angle;
-        v_angle_raw = header.v_angle;
-
-        if (channel == 1) {
-          h_angle_raw += header.h_angle_diff_1;
-          v_angle_raw += header.v_angle_diff_1 + 1 * v_base;
-        } else if (channel == 2) {
-          h_angle_raw += header.h_angle_diff_2;
-          v_angle_raw += header.v_angle_diff_2 + 2 * v_base;
-        } else if (channel == 3) {
-          h_angle_raw += header.h_angle_diff_3;
-          v_angle_raw += header.v_angle_diff_3 + 3 * v_base;
-        }
+      int32_t h_angle_raw = header.h_angle;
+      int32_t v_angle_raw = header.v_angle;
+      if (channel == 1) {
+        h_angle_raw += header.h_angle_diff_1;
+        v_angle_raw += header.v_angle_diff_1 + 1 * v_base;
+      } else if (channel == 2) {
+        h_angle_raw += header.h_angle_diff_2;
+        v_angle_raw += header.v_angle_diff_2 + 2 * v_base;
+      } else if (channel == 3) {
+        h_angle_raw += header.h_angle_diff_3;
+        v_angle_raw += header.v_angle_diff_3 + 3 * v_base;
       }
 
       double h_angle = h_angle_raw * radians_per_packet_angle_unit;
@@ -808,23 +753,12 @@ void SeyondDecoder::parse_robin_w_e1x(const SeyondDataPacket * packet)
       float y = static_cast<float>(-radius * cos_v_angle * std::sin(h_angle));
       float z = static_cast<float>(radius * std::sin(v_angle));
 
-      uint16_t physical_channel = static_cast<uint16_t>(channel);
-      if (is_robin_w) {
-        size_t map_idx = static_cast<size_t>(header.scan_id * 4 + channel);
-        physical_channel = static_cast<uint16_t>(robinw_channel_mapping[map_idx]) +
-                           static_cast<uint16_t>(header.facet * 48);
-      } else if (is_robin_e1x) {
-        size_t map_idx = static_cast<size_t>((header.scan_id % 24) * 4 + channel);
-        if (map_idx < sizeof(robinelite_channel_mapping)) {
-          physical_channel = robinelite_channel_mapping[map_idx];
-        }
-      }
-      if (is_robin_w) {
-        const auto adjustment = interpolate_robin_w_adjustment(h_angle_raw, physical_channel);
-        x = static_cast<float>(x + adjustment.z);
-        y = static_cast<float>(y - adjustment.y);
-        z = static_cast<float>(z + adjustment.x);
-      }
+      const size_t map_idx = static_cast<size_t>(header.scan_id * 4 + channel);
+      const auto physical_channel = static_cast<uint16_t>(
+        robinw_channel_mapping[map_idx] + static_cast<uint16_t>(header.facet * 48));
+      apply_robin_adjustment(
+        interpolate_robin_adjustment(robin_w_ps_to_nps_adjustment, h_angle_raw, physical_channel),
+        x, y, z);
 
       add_point(
         x, y, z, intensity, physical_channel,
@@ -848,12 +782,18 @@ void SeyondDecoder::parse_robin_compact(const SeyondDataPacket * packet)
     return;
   }
 
-  const bool is_robin_w_compact = packet->type == item_type_robinw_compact_pointcloud;
-  const bool is_robin_e2x_compact = packet->type == item_type_robine2x_compact_pointcloud;
-  const int max_set_number = is_robin_w_compact ? robinw_max_set_number : robine2x_max_set_number;
-  const bool use_calibration = has_compact_calibration();
-  // Compact polygon/galvo encoder angles are not calibrated per-channel beam angles.
-  if (!use_calibration) {
+  int max_set_number = robinw_max_set_number;
+  size_t table_min_size = robinw_table_min_size;
+  if (packet->type == item_type_robinelite_compact_pointcloud) {
+    max_set_number = robine_lite_max_set_number;
+    table_min_size = robine_lite_table_min_size;
+  } else if (packet->type == item_type_robine2x_compact_pointcloud) {
+    max_set_number = robine2x_max_set_number;
+    table_min_size = robine2x_table_min_size;
+  }
+  // Compact polygon/galvo encoder angles are not beam angles; without the
+  // matching table there is nothing to project.
+  if (calibration_.angle_hv_table.size() < table_min_size) {
     ++telemetry_.missing_calibration_packets;
     return;
   }
@@ -867,31 +807,45 @@ void SeyondDecoder::parse_robin_compact(const SeyondDataPacket * packet)
     if (header.facet >= polygon_max_facets) continue;
     const auto * points = reinterpret_cast<const SeyondCoChannelPoint *>(
       payload + i * packet->item_size + sizeof(SeyondCoBlockHeader));
-
-    std::array<AngleHV, compact_channel_count> angles{};
-    if (use_calibration) {
-      angles =
-        interpolate_robin_compact_angles(header, calibration_.angle_hv_table, max_set_number);
-    }
+    const auto angles =
+      interpolate_robin_compact_angles(header, calibration_.angle_hv_table, max_set_number);
 
     for (size_t channel = 0; channel < compact_channel_count; ++channel) {
+      if (!is_robin_inside_compact_fov(angles[channel])) {
+        continue;
+      }
+      const double h_angle = static_cast<double>(angles[channel].h) * radians_per_packet_angle_unit;
+      const double v_angle = static_cast<double>(angles[channel].v) * radians_per_packet_angle_unit;
+
+      // Line numbering and correction tables follow the vendor conversion.
+      uint16_t physical_channel = 0;
+      RobinAdjustment adjustment{};
+      if (packet->type == item_type_robinw_compact_pointcloud) {
+        const size_t map_idx = static_cast<size_t>(header.scan_id * compact_channel_count + channel);
+        physical_channel = static_cast<uint16_t>(
+          robinw_channel_mapping[map_idx] + static_cast<uint16_t>(header.facet * 48));
+        adjustment = interpolate_robin_adjustment(
+          robin_w_ps_to_nps_adjustment, angles[channel].h, physical_channel);
+      } else if (packet->type == item_type_robinelite_compact_pointcloud) {
+        // Scan ids past the set count are the interleaved inset lines of the same sets.
+        const size_t map_idx = static_cast<size_t>(
+          (header.scan_id % robine_lite_max_set_number) * compact_channel_count + channel);
+        const uint16_t line = robinelite_channel_mapping[map_idx];
+        adjustment =
+          interpolate_robin_adjustment(robin_elite_ps_to_nps_adjustment, angles[channel].h, line);
+        // Inset lines are numbered after the 96 primary lines.
+        physical_channel = static_cast<uint16_t>(
+          line + (header.scan_id / robine_lite_max_set_number) * robin_elite_primary_lines);
+      } else {
+        physical_channel =
+          static_cast<uint16_t>(header.scan_id * compact_channel_count + channel);
+        adjustment = interpolate_robin_e2x_adjustment(angles[channel].h);
+      }
+
       for (size_t return_idx = 0; return_idx < return_count; ++return_idx) {
         const auto & point = points[channel + return_idx * compact_channel_count];
         if (point.radius == 0) {
           continue;
-        }
-
-        double h_angle = 0.0;
-        double v_angle = 0.0;
-        if (use_calibration) {
-          h_angle = static_cast<double>(angles[channel].h) * radians_per_packet_angle_unit;
-          v_angle = static_cast<double>(angles[channel].v) * radians_per_packet_angle_unit;
-          if (!is_robin_inside_compact_fov(angles[channel])) {
-            continue;
-          }
-        } else {
-          h_angle = static_cast<double>(header.p_angle) * radians_per_packet_angle_unit;
-          v_angle = static_cast<double>(header.g_angle) * radians_per_packet_angle_unit;
         }
 
         double radius = point.radius * meter_per_unit;
@@ -899,25 +853,7 @@ void SeyondDecoder::parse_robin_compact(const SeyondDataPacket * packet)
         float x = static_cast<float>(radius * cos_v_angle * std::cos(h_angle));
         float y = static_cast<float>(-radius * cos_v_angle * std::sin(h_angle));
         float z = static_cast<float>(radius * std::sin(v_angle));
-        uint16_t physical_channel =
-          static_cast<uint16_t>(header.scan_id * compact_channel_count + channel);
-        if (is_robin_w_compact) {
-          const size_t map_idx =
-            static_cast<size_t>(header.scan_id * compact_channel_count + channel);
-          physical_channel = static_cast<uint16_t>(robinw_channel_mapping[map_idx]) +
-                             static_cast<uint16_t>(header.facet * 48);
-          const auto adjustment = interpolate_robin_w_adjustment(
-            use_calibration ? angles[channel].h : header.p_angle, physical_channel);
-          x = static_cast<float>(x + adjustment.z);
-          y = static_cast<float>(y - adjustment.y);
-          z = static_cast<float>(z + adjustment.x);
-        } else if (is_robin_e2x_compact) {
-          const int h_angle_raw = use_calibration ? angles[channel].h : header.p_angle;
-          const auto adjustment = interpolate_robin_e2x_adjustment(h_angle_raw);
-          x = static_cast<float>(x + adjustment.z);
-          y = static_cast<float>(y - adjustment.y);
-          z = static_cast<float>(z + adjustment.x);
-        }
+        apply_robin_adjustment(adjustment, x, y, z);
         uint8_t intensity = static_cast<uint8_t>((static_cast<uint32_t>(point.refl) * 255) / 4095);
 
         add_point(
@@ -938,8 +874,7 @@ void SeyondDecoder::parse_hummingbird_d1(const SeyondDataPacket * packet)
 {
   const auto * payload = reinterpret_cast<const uint8_t *>(packet) + sizeof(SeyondDataPacket);
   const uint64_t packet_start_timestamp_ns = packet_timestamp_us_to_ns(packet->common.ts_start_us);
-  const bool use_calibration = has_compact_calibration();
-  if (!use_calibration) {
+  if (!has_compact_calibration()) {
     ++telemetry_.missing_calibration_packets;
     return;
   }
@@ -947,6 +882,9 @@ void SeyondDecoder::parse_hummingbird_d1(const SeyondDataPacket * packet)
   if (return_count == 0) {
     return;
   }
+  using TableType = AngleHV[hummingbird_table_height][hummingbird_table_width];
+  const TableType & table = *reinterpret_cast<const TableType *>(
+    calibration_.angle_hv_table.data() + angle_hv_table_header_size);
 
   for (uint32_t i = 0; i < packet->item_number; ++i) {
     const auto * block_ptr =
@@ -961,23 +899,14 @@ void SeyondDecoder::parse_hummingbird_d1(const SeyondDataPacket * packet)
     uint16_t base_channel = static_cast<uint16_t>(header.scan_id % 4) * 8;
 
     for (size_t channel = 0; channel < compact_channel_count; ++channel) {
+      const AngleHV & angle = table[header.scan_id][header.scan_idx + channel];
+      if (!is_hummingbird_inside_compact_fov(angle)) continue;
+      const double h_angle = angle.h * (M_PI / 32768.0);
+      const double v_angle = angle.v * (M_PI / 32768.0);
+
       for (size_t return_idx = 0; return_idx < return_count; ++return_idx) {
         const auto & point = points[channel + return_idx * compact_channel_count];
         if (point.radius == 0) continue;
-
-        double h_angle, v_angle;
-        if (use_calibration) {
-          using TableType = AngleHV[hummingbird_table_height][hummingbird_table_width];
-          const TableType & table = *reinterpret_cast<const TableType *>(
-            calibration_.angle_hv_table.data() + angle_hv_table_header_size);
-          const AngleHV & angle = table[header.scan_id][header.scan_idx + channel];
-          if (!is_hummingbird_inside_compact_fov(angle)) continue;
-          h_angle = angle.h * (M_PI / 32768.0);
-          v_angle = angle.v * (M_PI / 32768.0);
-        } else {
-          h_angle = header.p_angle * (M_PI / 32768.0);
-          v_angle = header.g_angle * (M_PI / 32768.0);
-        }
 
         double radius = point.radius * (1.0 / 400.0);
         double cos_v_angle = std::cos(v_angle);

@@ -14,6 +14,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace nebula::drivers
@@ -25,7 +26,7 @@ std::vector<uint8_t> make_packet(uint8_t type, uint8_t mode, const Block & block
 {
   Packet packet{};
   packet.common.magic_number = 0x176a;
-  packet.common.major_version = 4;
+  packet.common.major_version = std::is_same_v<Packet, SeyondFalconDataPacket> ? 1 : 4;  // short header is protocol 1
   packet.common.size = sizeof(Packet) + sizeof(Block);
   packet.common.ts_start_us = 1000000;
   packet.type = type;
@@ -45,12 +46,12 @@ std::vector<uint8_t> make_packet(uint8_t type, uint8_t mode, const Block & block
 
 TEST(SeyondDecoder, EnhancedSingleAndBothDualModes)
 {
-  for (auto model : {SeyondSensorModel::ROBIN_W, SeyondSensorModel::ROBIN_E1X}) {
+  {
     SeyondSensorConfiguration config{};
-    config.sensor_model = model;
+    config.sensor_model = SeyondSensorModel::ROBIN_W;
     NebulaPointCloudPtr cloud;
     SeyondDecoder decoder(config, [&](auto points, auto) { cloud = points; });
-    const uint8_t type = model == SeyondSensorModel::ROBIN_W ? 7 : 5;
+    const uint8_t type = 7;
     SeyondEnBlock single{};
     single.points[0].radius = 400;
     auto data = make_packet<SeyondDataPacket>(type, 1, single);
@@ -66,6 +67,42 @@ TEST(SeyondDecoder, EnhancedSingleAndBothDualModes)
       EXPECT_EQ(cloud->size(), 2U);
     }
   }
+}
+
+TEST(SeyondDecoder, RobinE1XDoesNotGuessAtSpherePackets)
+{
+  // The vendor conversion defines no sphere geometry for this model.
+  SeyondSensorConfiguration config{};
+  config.sensor_model = SeyondSensorModel::ROBIN_E1X;
+  SeyondDecoder decoder(config, [](auto, auto) { FAIL() << "Sphere packet published"; });
+  SeyondEnBlock block{};
+  block.points[0].radius = 400;
+  EXPECT_EQ(decoder.unpack(make_packet<SeyondDataPacket>(5, 1, block)).points_unpacked, 0U);
+  EXPECT_EQ(decoder.telemetry().unsupported_packets.load(), 1U);
+}
+
+TEST(SeyondDecoder, FalconHeaderFollowsProtocolVersion)
+{
+  // The same block decodes the same way behind either header layout.
+  SeyondBlock block{};
+  block.header.h_angle = 1000;
+  block.points[0].radius = 4000;
+  std::vector<NebulaPoint> points;
+  for (const bool protocol_v1 : {true, false}) {
+    SeyondSensorConfiguration config{};
+    config.sensor_model = SeyondSensorModel::FALCON_K;
+    NebulaPointCloudPtr cloud;
+    SeyondDecoder decoder(config, [&](auto published, auto) { cloud = published; });
+    const auto data = protocol_v1 ? make_packet<SeyondFalconDataPacket>(1, 1, block)
+                                  : make_packet<SeyondDataPacket>(1, 1, block);
+    EXPECT_EQ(decoder.unpack(data).points_unpacked, 1U);
+    ASSERT_TRUE(cloud);
+    points.push_back(cloud->front());
+  }
+  EXPECT_FLOAT_EQ(points[0].x, points[1].x);
+  EXPECT_FLOAT_EQ(points[0].y, points[1].y);
+  EXPECT_FLOAT_EQ(points[0].z, points[1].z);
+  EXPECT_NEAR(points[0].distance, 20.0F, 0.05F);
 }
 
 TEST(SeyondDecoder, RejectsCalibrationThatCannotBeUsedInPacketArithmetic)

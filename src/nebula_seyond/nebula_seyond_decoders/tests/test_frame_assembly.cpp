@@ -10,13 +10,14 @@
 #include <cstring>
 #include <memory>
 #include <tuple>
+#include <type_traits>
 #include <vector>
 
 namespace nebula::drivers
 {
 namespace
 {
-enum class Layout { Falcon, RobinW, RobinWCompact, RobinE1X, RobinE1XCompact, Hummingbird };
+enum class Layout { Falcon, RobinW, RobinWCompact, RobinE1XCompact, Hummingbird };
 
 class SeyondFrameAssembly : public ::testing::TestWithParam<std::tuple<Layout, bool>>
 {
@@ -27,7 +28,7 @@ protected:
     config_.sensor_model = layout == Layout::Falcon ? SeyondSensorModel::FALCON_K
                            : layout == Layout::RobinW || layout == Layout::RobinWCompact
                              ? SeyondSensorModel::ROBIN_W
-                           : layout == Layout::RobinE1X || layout == Layout::RobinE1XCompact
+                           : layout == Layout::RobinE1XCompact
                              ? SeyondSensorModel::ROBIN_E1X
                              : SeyondSensorModel::HUMMINGBIRD_D1;
     config_.use_sensor_time = std::get<1>(GetParam());
@@ -49,7 +50,7 @@ protected:
   {
     Header header{};
     header.common.magic_number = 0x176a;
-    header.common.major_version = 4;
+    header.common.major_version = std::is_same_v<Header, SeyondFalconDataPacket> ? 1 : 4;  // short header is protocol 1
     header.common.size = sizeof(header) + sizeof(Block);
     header.common.ts_start_us = static_cast<double>(timestamp_ns) / 1000;
     header.idx = frame;
@@ -81,14 +82,12 @@ protected:
           1, frame, sequence, first, last, timestamp_ns);
         break;
       case Layout::RobinW:
-      case Layout::RobinE1X:
-        bytes = packet<SeyondDataPacket, SeyondEnBlock>(
-          std::get<0>(GetParam()) == Layout::RobinW ? 7 : 5, frame, sequence, first, last,
-          timestamp_ns);
+        bytes =
+          packet<SeyondDataPacket, SeyondEnBlock>(7, frame, sequence, first, last, timestamp_ns);
         break;
       default:
         const auto type = std::get<0>(GetParam()) == Layout::RobinWCompact     ? 13
-                          : std::get<0>(GetParam()) == Layout::RobinE1XCompact ? 19
+                          : std::get<0>(GetParam()) == Layout::RobinE1XCompact ? 16
                                                                                : 22;
         bytes =
           packet<SeyondDataPacket, SeyondCoBlock>(type, frame, sequence, first, last, timestamp_ns);
@@ -207,8 +206,8 @@ INSTANTIATE_TEST_SUITE_P(
   AllLayoutsAndTimestampSources, SeyondFrameAssembly,
   ::testing::Combine(
     ::testing::Values(
-      Layout::Falcon, Layout::RobinW, Layout::RobinWCompact, Layout::RobinE1X,
-      Layout::RobinE1XCompact, Layout::Hummingbird),
+      Layout::Falcon, Layout::RobinW, Layout::RobinWCompact, Layout::RobinE1XCompact,
+      Layout::Hummingbird),
     ::testing::Bool()));
 }  // namespace
 }  // namespace nebula::drivers
