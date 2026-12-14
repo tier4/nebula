@@ -65,7 +65,9 @@ or supplied explicitly. In particular:
 A requested setting is checked against what the model's documentation publishes
 and refused before any command is sent, because the control plane acknowledges
 settings the hardware then ignores. The limits are the table in
-[Seyond LiDARs](seyond_lidars.md), the same one the driver enforces.
+[Seyond LiDARs](seyond_lidars.md), the same one the driver enforces; the tests check
+the utility's copy against the driver's capability table and per-model parameter
+schemas.
 
 The model is taken from `get_model`, which answers with a single letter; the
 vendor SDK names `k`, `K` and `f` as Falcons and `w` as Robin-W. It does not
