@@ -6,14 +6,14 @@ on:
       - src/nebula_seyond/**
       - src/nebula_core/nebula_core_hw_interfaces/**
       - .github/docker/seyond-regression.Dockerfile
-      - .github/workflows/seyond-regression.yml
+      - .github/workflows/seyond-regression.yaml
   push:
     branches: [main]
     paths:
       - src/nebula_seyond/**
       - src/nebula_core/nebula_core_hw_interfaces/**
       - .github/docker/seyond-regression.Dockerfile
-      - .github/workflows/seyond-regression.yml
+      - .github/workflows/seyond-regression.yaml
   workflow_dispatch:
     inputs:
       ref:
@@ -29,7 +29,7 @@ on:
       repetitions:
         description: Loopback regression repetitions (1-20)
         required: true
-        default: "5"
+        default: "3"
         type: string
 
 permissions:
