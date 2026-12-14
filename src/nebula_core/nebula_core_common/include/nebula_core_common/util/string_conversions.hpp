@@ -16,6 +16,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <cstring>
 #include <iomanip>
 #include <ostream>
 #include <sstream>
@@ -45,7 +46,7 @@ std::enable_if_t<IsStreamable<T>::value, std::string> to_string(const T & value)
 }
 
 template <size_t N>
-std::string to_string(const char value[N])
+std::string to_string(const char (&value)[N])
 {
   return std::string(value, strnlen(value, N));
 }
