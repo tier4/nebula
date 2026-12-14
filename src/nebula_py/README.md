@@ -55,7 +55,8 @@ dict with the same layout works as well.
 `SeyondDecoder` supports FalconK, RobinW, RobinE1X, and HummingbirdD1 using the same
 native decoder as the ROS wrapper. Pass the shipped YAML through `load_parameters`
 or supply a plain parameter dictionary. Network settings do not open connections;
-compact packet formats require a local model-matching `calibration_file`.
+compact packet formats require a local model-matching `calibration_file`, so RobinE1X and
+HummingbirdD1, which stream only compact packets, always need one.
 
 ```python
 from nebula_py import SeyondDecoder, load_parameters

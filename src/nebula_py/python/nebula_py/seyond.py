@@ -179,8 +179,9 @@ class SeyondDecoder(_NebulaPacketDecoder):
                 ``reflectance_mode`` (default ``"Reflectivity"``) are optional. Parameters that
                 the decoder does not use are ignored, except point filters and software
                 range/FoV settings, which are not supported. ``calibration_file`` is the path of
-                a local angle table, or empty. Enhanced packets carry their angles; compact
-                packets need a calibration for their model, so HummingbirdD1 requires one.
+                a local angle table, or empty. Sphere packets carry their angles; compact
+                packets need a calibration for their model, so RobinE1X and HummingbirdD1,
+                which stream only compact packets, require one.
 
         Raises:
             ValueError: If a parameter is missing or unsupported, has the wrong type or an
