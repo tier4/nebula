@@ -51,7 +51,9 @@ or supplied explicitly. In particular:
 - Network-address consistency is checked before stopping streaming, not only
   before sending the network command.
 - Starting, or automatically restarting after a configuration change, requires the
-  data port. Unavailable UDP settings are never substituted into a restart command.
+  data port. The restart re-sends a UDP destination only when this run changed it,
+  and then exactly as written; an unchanged destination, such as a six-field Robin
+  E1X one, is left as the sensor holds it.
 - A configuration change stops the point cloud output first. If any later step fails
   (or is interrupted), the utility still attempts the same restart before exiting
   nonzero, and states plainly when that restart failed and the output is still

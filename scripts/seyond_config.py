@@ -1166,7 +1166,8 @@ def start_point_cloud_output(
 ) -> None:
     """Enable the point cloud server, select WorkNormal and start streaming."""
     print("Starting PCS sequence...", end=" ", flush=True)
-    # Ensure destination is set BEFORE enabled=1 for Falcon sensors
+    # Ensure a destination changed in this run is set BEFORE enabled=1 for Falcon
+    # sensors. An unchanged destination is left exactly as the sensor holds it.
     if udp_ports_ip is not None:
         try:
             raw_command(sensor_ip, f"set_attribute udp_ports_ip={udp_ports_ip}")
@@ -1502,10 +1503,6 @@ def main() -> None:
         print("Aborted")
         return
 
-    restart_destination = None
-    if all(value is not None for value in (data_port, message_port, status_port, destination_ip)):
-        restart_destination = f"{data_port},{message_port},{status_port},{destination_ip}"
-
     if config_needed and not args.stop and not args.start:
         print("Stopping PCS for configuration...", end=" ", flush=True)
         try:
@@ -1518,6 +1515,10 @@ def main() -> None:
     # From the stop above until the restart below, the point cloud output is off.
     # A failure in between must not leave it off silently.
     applied_data_port = current_data_port
+    # The exact destination written in this run, if any. The restart re-sends only
+    # this: rebuilding it from readback would drop fields, such as the six-field
+    # destination Robin E1X firmware reports, that a four-field write cannot carry.
+    applied_udp_ports_ip = None
     try:
         # 1. Network settings first (affects subnet validation)
         if network_change_requested:
@@ -1628,6 +1629,7 @@ def main() -> None:
             for params in formats:
                 try:
                     set_http_attribute(args.sensor_ip, "udp_ports_ip", params)
+                    applied_udp_ports_ip = params
                     success = True
                     break
                 except Exception as e:
@@ -1649,11 +1651,11 @@ def main() -> None:
         apply_measurement_configuration(args.sensor_ip, args, horizontal_roi, vertical_roi)
     except BaseException:
         if pcs_stopped:
-            restore_point_cloud_output(args.sensor_ip, applied_data_port, restart_destination)
+            restore_point_cloud_output(args.sensor_ip, applied_data_port, applied_udp_ports_ip)
         raise
 
     if pcs_stopped or args.start:
-        start_point_cloud_output(args.sensor_ip, data_port, restart_destination)
+        start_point_cloud_output(args.sensor_ip, data_port, applied_udp_ports_ip)
 
         if args.keep_alive:
             print(f"\n[KEEP-ALIVE] Maintaining control connection to {args.sensor_ip}...")
