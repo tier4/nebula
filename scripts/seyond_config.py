@@ -195,7 +195,8 @@ MODEL_LETTERS = {
 #: What each model's documentation publishes: the explicit frame rates it takes,
 #: whether it has a second return, the time sources it names, and how far its ROI
 #: centre may travel. These mirror seyond_model_capabilities() in
-#: nebula_seyond_common; see docs/seyond_lidars.md for the source of each bound.
+#: nebula_seyond_common and each model's driver parameter schema, and the tests
+#: check that all three agree; see docs/seyond_lidars.md for the source of each bound.
 MODEL_LIMITS = {
     "FalconK": {
         "rate": (10.0, 10.0),

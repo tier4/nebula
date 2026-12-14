@@ -5,7 +5,10 @@ from http.server import BaseHTTPRequestHandler
 from http.server import ThreadingHTTPServer
 import importlib.util
 import io
+import json
+import math
 from pathlib import Path
+import re
 import socket
 import struct
 import sys
@@ -24,6 +27,8 @@ sys.modules[_spec.name] = cli
 _spec.loader.exec_module(cli)
 direct_urlopen = cli.urlopen
 real_socket = socket.socket
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SEYOND_PACKAGES = REPO_ROOT / "src" / "nebula_seyond"
 
 
 @pytest.fixture(autouse=True)
@@ -325,6 +330,87 @@ def test_published_limits_are_enforced_before_any_command(model, option, refused
             cli.check_published_limits(args, model)
     else:
         cli.check_published_limits(args, model)
+
+
+def published_band(parameter, unchanged):
+    """Return the (lowest, highest) value a schema parameter accepts, besides its no-op."""
+    lows, highs = [], []
+    for option in parameter["anyOf"]:
+        if "const" in option:
+            if option["const"] == unchanged:
+                continue
+            lows.append(option["const"])
+            highs.append(option["const"])
+        else:
+            lows.append(option["minimum"])
+            highs.append(option["maximum"])
+    return float(min(lows)), float(max(highs))
+
+
+@pytest.mark.parametrize("model", sorted(cli.MODEL_LIMITS))
+def test_model_limits_match_the_driver_parameter_schema(model):
+    """MODEL_LIMITS repeats what each model's driver schema accepts; they must agree.
+
+    Only the per-model files are read. Where a parameter is not narrowed for the
+    model it refers to the shared definition, which every model accepts in full.
+    """
+    path = SEYOND_PACKAGES / "nebula_seyond" / "schema" / f"{model}.schema.json"
+    parameters = json.loads(path.read_text())["definitions"][model]["properties"]
+    limits = cli.MODEL_LIMITS[model]
+    assert parameters["sensor_model"]["enum"] == [model]
+
+    assert published_band(parameters["frame_rate"], unchanged=0) == limits["rate"]
+
+    assert set(parameters["time_sync"]["enum"]) == set(limits["sync"])
+
+    return_mode = parameters["return_mode"]
+    if "enum" in return_mode:
+        assert limits["dual_return"] == any(mode != "Single" for mode in return_mode["enum"])
+    else:
+        assert "$ref" in return_mode
+        assert limits["dual_return"]
+
+    bounds = []
+    for axis in ("horizontal_roi", "vertical_roi"):
+        if "$ref" in parameters[axis]:
+            bounds.append(None)
+            continue
+        low, high = published_band(parameters[axis], unchanged=10000)
+        assert low == -high
+        bounds.append(high)
+    if limits["roi"] is None:
+        assert bounds == [None, None]
+    else:
+        assert tuple(bounds) == limits["roi"]
+
+
+def test_model_limits_match_the_driver_capabilities():
+    """MODEL_LIMITS also repeats seyond_model_capabilities() in nebula_seyond_common."""
+    header = (
+        SEYOND_PACKAGES
+        / "nebula_seyond_common"
+        / "include"
+        / "nebula_seyond_common"
+        / "seyond_common.hpp"
+    ).read_text()
+    enumerators = dict(
+        re.findall(r'model_str == "(\w+)"[^;]*?return SeyondSensorModel::(\w+);', header)
+    )
+    function = header[header.index("seyond_model_capabilities(SeyondSensorModel model)") :]
+    returned = dict(re.findall(r"case SeyondSensorModel::(\w+):\s*return \{([^}]*)\};", function))
+    assert set(cli.MODEL_LIMITS) <= set(enumerators)
+
+    def number(text):
+        text = text.strip()
+        return math.inf if text == "unpublished" else float(text)
+
+    for model, limits in cli.MODEL_LIMITS.items():
+        low, high, dual_return, ntp, horizontal, vertical = returned[enumerators[model]].split(",")
+        assert (number(low), number(high)) == limits["rate"], model
+        assert (dual_return.strip() == "true") == limits["dual_return"], model
+        assert (ntp.strip() == "true") == ("NTP" in limits["sync"]), model
+        roi = (number(horizontal), number(vertical))
+        assert roi == (limits["roi"] or (math.inf, math.inf)), model
 
 
 @pytest.mark.parametrize("angle", [float("nan"), float("inf"), -float("inf")])
