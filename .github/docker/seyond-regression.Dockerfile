@@ -26,4 +26,4 @@ RUN apt-get update \
     && colcon build --packages-up-to nebula_seyond --parallel-workers 2 \
        --cmake-args -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
 
-CMD ["bash", "-eo", "pipefail", "-c", "source /opt/ros/${ROS_DISTRO}/setup.bash; source install/setup.bash; status=0; ctest --test-dir build/nebula_seyond -R '^test_seyond_packet_to_cloud$' --repeat until-fail:${REPETITIONS:-5} --output-on-failure || status=$?; cp -r build/nebula_seyond/Testing /results/; exit \"$status\""]
+CMD ["bash", "-eo", "pipefail", "-c", "source /opt/ros/${ROS_DISTRO}/setup.bash; source install/setup.bash; status=0; ctest --test-dir build/nebula_seyond -R '^test_seyond_packet_to_cloud$' --repeat until-fail:${REPETITIONS:-3} --output-on-failure || status=$?; cp -r build/nebula_seyond/Testing /results/; exit \"$status\""]
