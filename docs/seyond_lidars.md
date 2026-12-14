@@ -240,7 +240,7 @@ clear when valid traffic resumes, while cumulative counters retain the history.
 `test_seyond_sdk_reference` replays synthetic packets for every model, layout and
 return mode whose points were computed by the vendor SDK's own conversion, over
 angle tables that vary in every index, and requires each decoded point to match
-within a millimetre on the same line. The SDK is not needed to run it; see
+within a millimeter on the same line. The SDK is not needed to run it; see
 `nebula_seyond_decoders/tests/sdk_reference/README.md` to regenerate the reference.
 
 Mandatory synthetic tests also cover protocol layouts/checksums, SDK geometry, returns,
