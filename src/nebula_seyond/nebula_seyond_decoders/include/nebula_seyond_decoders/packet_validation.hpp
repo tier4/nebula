@@ -12,7 +12,7 @@
 
 namespace nebula::drivers
 {
-// SDK 3.103.8 InnoPacketReader::calculate_packet_crc32 covers the entire packet,
+// The vendor packet checksum covers the entire packet,
 // including magic/version, but excluding the checksum field. InnoUtils uses CRC-32C
 // (Castagnoli), not IEEE CRC-32; captured-packet known answers pin this coverage.
 inline uint32_t seyond_packet_checksum(const uint8_t * data, size_t size)

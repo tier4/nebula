@@ -65,6 +65,8 @@ struct SeyondDataPacket
   uint32_t extend_reserved[4];
 };
 
+/// Protocol 1 data packet header: the same fields without the reserved tail.
+/// Falcon firmware may still send it; later protocols use SeyondDataPacket.
 struct SeyondFalconDataPacket
 {
   SeyondPacketCommon common;
@@ -205,8 +207,11 @@ struct SeyondCoBlock
 
 #pragma pack(pop)
 
-// SDK 3.103.8 packed wire layouts. These bit-fields target little-endian GCC/Clang;
+// Packed vendor wire layouts. These bit-fields target little-endian GCC/Clang;
 // sizes are protocol constants, not values derived from the native structures.
+static_assert(
+  __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__,
+  "Seyond wire structures are little-endian bit-field layouts");
 static_assert(sizeof(SeyondPacketCommon) == 26);
 static_assert(sizeof(SeyondDataPacket) == 70);
 static_assert(sizeof(SeyondFalconDataPacket) == 54);

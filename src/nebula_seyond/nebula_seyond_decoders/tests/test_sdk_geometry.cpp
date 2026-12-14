@@ -64,7 +64,7 @@ TEST(SeyondSdkGeometry, RobinWUsesSdkVehicleAxesWithoutMountingRotation)
 {
   constexpr int16_t yaw = 2048;
   constexpr int16_t pitch = -4096;
-  // Both indices and quantization follow SDK 3.103.8's zero-padded runtime table.
+  // Both indices and quantization follow the vendor SDK's zero-padded runtime table.
   const size_t index = (yaw + 27 * 512) / 512;
   const auto adjustment = [index](size_t axis) {
     return std::floor(robin_w_ps_to_nps_adjustment[axis][0][index] + 0.5) * .001;
@@ -179,7 +179,7 @@ TEST(SeyondSdkGeometry, RobinLayoutsAgreeOnEveryPhysicalChannelAndRejectInvalidG
       ASSERT_TRUE(co);
       ASSERT_EQ(en->size(), 1U);
       ASSERT_EQ(co->size(), 1U);
-      // SDK 3.103.8: four interleaved groups of twelve, then the facet offset.
+      // Vendor SDK: four interleaved groups of twelve, then the facet offset.
       // Express the reference ordering independently rather than copying the decoder table.
       const size_t sdk_channel = 4 * (index % 12) + index / 12 + facet * 48;
       EXPECT_EQ(en->front().channel, sdk_channel);
