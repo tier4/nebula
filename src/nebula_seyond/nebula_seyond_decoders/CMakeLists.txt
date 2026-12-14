@@ -37,6 +37,33 @@ if(BUILD_TESTING)
                   tests/test_packet_checksum.cpp)
   target_link_libraries(test_seyond_decoder nebula_seyond_decoders)
 
+  # Points computed by the vendor SDK for synthetic packets of every model.
+  ament_add_gtest(test_seyond_sdk_reference tests/test_sdk_reference.cpp)
+  target_include_directories(test_seyond_sdk_reference PRIVATE tests)
+  target_compile_definitions(
+    test_seyond_sdk_reference
+    PRIVATE SEYOND_SDK_REFERENCE_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/tests/data/sdk_reference.bin")
+  target_link_libraries(test_seyond_sdk_reference nebula_seyond_decoders)
+
+  # Optional: point SEYOND_SDK_DIR at a local, built vendor SDK checkout to
+  # rebuild the generator and check that the committed fixture is current.
+  set(SEYOND_SDK_DIR "" CACHE PATH "Local vendor SDK checkout used to regenerate the reference")
+  if(SEYOND_SDK_DIR)
+    add_executable(seyond_sdk_reference_generator tests/sdk_reference/generate_sdk_reference.cpp)
+    target_include_directories(seyond_sdk_reference_generator PRIVATE ${SEYOND_SDK_DIR}/src)
+    target_compile_options(seyond_sdk_reference_generator PRIVATE -w)
+    target_link_libraries(
+      seyond_sdk_reference_generator ${SEYOND_SDK_DIR}/lib/libinnolidarsdkcommon.a
+      ${SEYOND_SDK_DIR}/lib/libinnolidarutils.a pthread)
+    add_test(
+      NAME seyond_sdk_reference_is_current
+      COMMAND
+        ${CMAKE_COMMAND} -DGENERATOR=$<TARGET_FILE:seyond_sdk_reference_generator>
+        -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/sdk_reference.bin
+        -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/sdk_reference.bin -P
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/sdk_reference/check_reference.cmake)
+  endif()
+
 endif()
 
 ament_package()
