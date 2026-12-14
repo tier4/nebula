@@ -14,8 +14,8 @@
 
 #include <nebula_seyond_decoders/falcon_nps_adjustment.hpp>
 #include <nebula_seyond_decoders/packet_validation.hpp>
-#include <nebula_seyond_decoders/robin_e2x_nps_adjustment.hpp>
 #include <nebula_seyond_decoders/robin_channel_mapping.hpp>
+#include <nebula_seyond_decoders/robin_e2x_nps_adjustment.hpp>
 #include <nebula_seyond_decoders/robin_elite_nps_adjustment.hpp>
 #include <nebula_seyond_decoders/robin_w_nps_adjustment.hpp>
 #include <nebula_seyond_decoders/seyond_decoder.hpp>
@@ -415,12 +415,26 @@ bool SeyondDecoder::begin_scan_for_packet(
   if (
     !has_current_scan_frame_ || is_first_sub_frame || current_scan_cloud_->empty() ||
     packet_start_timestamp_ns < current_scan_start_timestamp_ns_) {
+    if (has_current_scan_frame_ && !current_scan_cloud_->empty()) {
+      // Buffered points are relative to the old start; keep their absolute times.
+      rebase_point_timestamps(current_scan_start_timestamp_ns_, packet_start_timestamp_ns);
+    }
     current_scan_frame_idx_ = packet_index;
     current_scan_start_timestamp_ns_ = packet_start_timestamp_ns;
     current_scan_receive_timestamp_ns_ = receive_timestamp_ns.value_or(packet_start_timestamp_ns);
     has_current_scan_frame_ = true;
   }
   return scan_complete;
+}
+
+void SeyondDecoder::rebase_point_timestamps(uint64_t old_start_ns, uint64_t new_start_ns)
+{
+  for (auto & point : *current_scan_cloud_) {
+    const uint64_t absolute_ns = old_start_ns + point.time_stamp;
+    const uint64_t relative_ns = absolute_ns > new_start_ns ? absolute_ns - new_start_ns : 0;
+    point.time_stamp =
+      static_cast<uint32_t>(std::min<uint64_t>(relative_ns, std::numeric_limits<uint32_t>::max()));
+  }
 }
 
 SeyondPacketDecodeResult SeyondDecoder::unpack(
@@ -810,7 +824,8 @@ void SeyondDecoder::parse_robin_compact(const SeyondDataPacket * packet)
       uint16_t physical_channel = 0;
       RobinAdjustment adjustment{};
       if (packet->type == item_type_robinw_compact_pointcloud) {
-        const size_t map_idx = static_cast<size_t>(header.scan_id * compact_channel_count + channel);
+        const size_t map_idx =
+          static_cast<size_t>(header.scan_id * compact_channel_count + channel);
         physical_channel = static_cast<uint16_t>(
           robinw_channel_mapping[map_idx] + static_cast<uint16_t>(header.facet * 48));
         adjustment = interpolate_robin_adjustment(
@@ -826,8 +841,7 @@ void SeyondDecoder::parse_robin_compact(const SeyondDataPacket * packet)
         physical_channel = static_cast<uint16_t>(
           line + (header.scan_id / robine_lite_max_set_number) * robin_elite_primary_lines);
       } else {
-        physical_channel =
-          static_cast<uint16_t>(header.scan_id * compact_channel_count + channel);
+        physical_channel = static_cast<uint16_t>(header.scan_id * compact_channel_count + channel);
         adjustment = interpolate_robin_e2x_adjustment(angles[channel].h);
       }
 
