@@ -69,6 +69,11 @@ def test_active_runtime_control_and_partial_failure(tmp_path):
                 self.wfile.write(b"ERROR rejected\n\n")
             elif command.startswith(("download", "get_geo")):
                 self.wfile.write(b"\0\0\0\0")
+            elif command == "get_network":
+                # A different netmask, so setup corrects it and keeps the gateway.
+                self.wfile.write(
+                    f"IP = {sensor_ip}\nmask = 255.255.255.0\ngateway = 0.0.0.0\n\n".encode()
+                )
             else:
                 self.wfile.write(b"OK\n\n")
 
@@ -199,6 +204,8 @@ def test_active_runtime_control_and_partial_failure(tmp_path):
 
                 def traffic():
                     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
+                        # The receiver only accepts the sensor's own address.
+                        sender.bind((sensor_ip, 0))
                         while not traffic_stop.wait(0.01):
                             sender.sendto(
                                 b"bad" if malformed.is_set() else D1_PACKET, ("127.0.0.1", port)
