@@ -77,5 +77,5 @@ cloud data of the configured model as `PACKET_IGNORED`, and compact packets that
 calibration cannot project as `DRIVER_NOT_OK`.
 
 No ROS node/context is created, but ROS serialization and message packages remain
-dependencies. See [Offline decoding](../../docs/offline_decoding.md) for contracts
+dependencies. See [Seyond offline decoding](../../docs/offline_decoding.md) for contracts
 and [Seyond LiDARs](../../docs/seyond_lidars.md) for device validation limits.
