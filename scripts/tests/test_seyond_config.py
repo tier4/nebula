@@ -211,7 +211,7 @@ def test_frame_rate_is_written_where_the_sdk_keeps_it(monkeypatch, model):
 @pytest.mark.parametrize("option", [{"time_sync": "PTP"}, {"frame_rate": 10}])
 def test_measurement_rejections(monkeypatch, reply, option):
     monkeypatch.setattr(cli, "raw_command", MagicMock(return_value=reply))
-    with pytest.raises(RuntimeError):
+    with pytest.raises(OSError, match="Sensor rejected set_i_config"):
         cli.apply_measurement_configuration("sensor", measurement_args(**option), 0, 0)
 
 
@@ -901,6 +901,23 @@ def cli_environment(monkeypatch):
     monkeypatch.setattr(cli, "set_http_attribute", http)
     monkeypatch.setattr(cli, "raw_command", raw)
     return http, raw
+
+
+@pytest.mark.parametrize("option", [["--time-sync", "PTP"], ["--frame-rate", "10"]])
+def test_rejected_measurement_write_exits_nonzero_without_traceback(
+    monkeypatch, cli_environment, capsys, option
+):
+    cli_environment[1].return_value = "ERROR: rejected"
+    monkeypatch.setattr(sys, "argv", ["seyond_config.py", "--sensor-ip", "192.168.1.2", *option])
+    assert cli.run() == 1
+    error = capsys.readouterr().err
+    assert "Sensor configuration failed: Sensor rejected set_i_config" in error
+    assert "Traceback" not in error
+
+
+def test_successful_run_exits_zero(monkeypatch, cli_environment):
+    monkeypatch.setattr(sys, "argv", ["seyond_config.py", "--sensor-ip", "192.168.1.2"])
+    assert cli.run() == 0
 
 
 def test_read_only_cli_does_not_mutate_sensor(monkeypatch, cli_environment):
