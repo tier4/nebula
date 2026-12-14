@@ -188,16 +188,15 @@ public:
       if (!calibration.has_value()) throw std::invalid_argument(calibration.error().message);
       calibration_ = std::move(calibration.value());
     }
-    if (
-      config_.sensor_model == SeyondSensorModel::HUMMINGBIRD_D1 &&
-      calibration_.angle_hv_table.empty()) {
-      throw std::invalid_argument("Hummingbird compact packets require a calibration file");
+    // These models stream only compact packets, which cannot be projected without a table.
+    const bool compact_only = config_.sensor_model == SeyondSensorModel::ROBIN_E1X ||
+                              config_.sensor_model == SeyondSensorModel::HUMMINGBIRD_D1;
+    if (compact_only && calibration_.angle_hv_table.empty()) {
+      throw std::invalid_argument("Compact-only models require a calibration file");
     }
     reset();
-    if (
-      config_.sensor_model == SeyondSensorModel::HUMMINGBIRD_D1 &&
-      !decoder_->has_compact_calibration()) {
-      throw std::invalid_argument("Hummingbird calibration has insufficient dimensions");
+    if (compact_only && !decoder_->has_compact_calibration()) {
+      throw std::invalid_argument("Calibration has insufficient dimensions for this model");
     }
   }
   void reset() override
