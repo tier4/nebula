@@ -161,7 +161,8 @@ how far it travels; no bound is invented for the others, which accept any finite
 angle and leave the decision to the device.
 
 Frame rate `0` leaves the device unchanged, as does ROI centre `10000` and
-`frame_sync_target_time` `-1`. These limits are the published ones, not
+`frame_sync_target_time` `-1`; the
+[configuration tool](seyond_configuration.md) omits `--frame-rate` for the same purpose. These limits are the published ones, not
 your unit's: confirm each against its firmware by readback and acceptance testing.
 
 Every model's frame rate lives in one internal-config key, following the SDK:
