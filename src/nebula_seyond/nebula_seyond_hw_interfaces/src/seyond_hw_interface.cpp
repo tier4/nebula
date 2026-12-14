@@ -262,8 +262,8 @@ Status SeyondHwInterface::sensor_interface_start()
         const bool broadcast = destination_octets && (*destination_octets)[3] == 255;
         if (destination != host_ip && host_ip != "0.0.0.0" && !broadcast) {
           // Setup does not move the sensor's destination; say so instead of going quiet.
-          state.control_plane_message = "Sensor streams to " + destination +
-                                        ", not host_ip " + host_ip +
+          state.control_plane_message = "Sensor streams to " + destination + ", not host_ip " +
+                                        host_ip +
                                         "; no packets arrive unless this host owns that address";
         }
       } else {
@@ -670,7 +670,8 @@ Status SeyondHwInterface::setup_sensor(const SeyondSensorConfiguration & config)
 
   // Read each setting first and write only what differs, so a restart does not
   // rewrite persistent sensor state that is already right.
-  const auto ensure_attribute = [this](const std::string & name, const std::string & value) -> Status {
+  const auto ensure_attribute = [this](
+                                  const std::string & name, const std::string & value) -> Status {
     std::string reported;
     if (get_attribute(name, reported) == Status::OK && detail::setting_matches(reported, value)) {
       return Status{Status::OK};
@@ -697,8 +698,8 @@ Status SeyondHwInterface::setup_sensor(const SeyondSensorConfiguration & config)
     return status;
   }
 
-  status = ensure_attribute(
-    "reflectance_mode", std::to_string(static_cast<int>(config.reflectance_mode)));
+  status =
+    ensure_attribute("reflectance_mode", std::to_string(static_cast<int>(config.reflectance_mode)));
   if (status != Status::OK) {
     return status;
   }
