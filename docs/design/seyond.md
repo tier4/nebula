@@ -2,15 +2,14 @@
 
 ## Layers and Ownership
 
-| Component                  | Responsibility                                                             | Owns mutable state                                     |
-| -------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------ |
-| `nebula_seyond_common`     | Model/configuration types and bounded calibration file I/O                 | No running threads                                     |
-| `SeyondDecoder`            | Packet validation, model-specific projection, frame assembly and telemetry | One scan assembly per instance                         |
-| `SeyondHwInterface`        | UDP lifetime and HTTP/TCP device operations                                | Receiver/control sockets and a control-client snapshot |
-| `SeyondHwInterfaceWrapper` | Startup configuration and calibration retrieval                            | A shared hardware interface and calibration            |
-| `SeyondHwMonitorWrapper`   | Poll control state and expose diagnostic snapshots                         | Poll timer and mutex-protected snapshot                |
-| `SeyondRosWrapper`         | Compose the above and adapt packets/clouds to ROS                          | Decoder, publishers, packet batch and diagnostics      |
-| `nebula_py.SeyondDecoder`  | Node-free Python/CDR adaptation                                            | A private native decoder per Python instance           |
+| Component                  | Responsibility                                                             | Owns mutable state                                      |
+| -------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `nebula_seyond_common`     | Model/configuration types and bounded calibration file I/O                 | No running threads                                      |
+| `SeyondDecoder`            | Packet validation, model-specific projection, frame assembly and telemetry | One scan assembly per instance                          |
+| `SeyondHwInterface`        | UDP lifetime and HTTP/TCP device operations                                | Receiver/control sockets and a control-client snapshot  |
+| `SeyondHwInterfaceWrapper` | Startup configuration and calibration retrieval                            | A shared hardware interface and calibration             |
+| `SeyondHwMonitorWrapper`   | Poll control state and expose diagnostic snapshots                         | Poll thread, publish timer and mutex-protected snapshot |
+| `SeyondRosWrapper`         | Compose the above and adapt packets/clouds to ROS                          | Decoder, publishers, packet batch and diagnostics       |
 
 The common/decoder libraries do not depend on ROS. Packet decoding remains in the
 native library; ROS and Python do not maintain separate projection algorithms.
@@ -32,7 +31,8 @@ configuration/settings contracts.
    startup-only; measurement and decoder settings use the ROS parameter-change
    callback, like the other vendor wrappers. Validate the entire candidate batch
    before applying commands or replacing the decoder.
-2. In active hardware mode, apply the configured device settings and retrieve
+2. In active hardware mode, read the device settings, write only those that
+   differ (never the network block without a successful read), and retrieve
    calibration, falling back to the configured local file where appropriate.
    Passive UDP and topic replay perform no control-plane queries or writes.
 3. Construct the decoder before starting the UDP receiver. Compact packet paths
@@ -54,17 +54,15 @@ Live UDP -> receiver callback -----+
                                   +-> SeyondDecoder -> frame callback -> ROS outputs
 Recorded ROS packets -> callback -+
 
-Python message/CDR -> adapter -> separate SeyondDecoder instance -> DecodeResult
-
 Control thread -> HTTP/TCP -> device
-Monitor timer -> control requests -> diagnostic snapshot -> ROS diagnostics
+Monitor thread -> control requests -> diagnostic snapshot
+Publish timer -> diagnostic snapshot -> ROS diagnostics
 ```
 
 Live ingress and replay subscriptions are mutually exclusive. A native decoder is
 single-writer: serialize `unpack()` and never reenter it from an output callback.
 The default ROS replay callback group serializes ingress; live reception has one
 receiver thread. Atomic decoder telemetry is the cross-thread diagnostic interface.
-Python keeps the GIL during decoding; the shared Python logger acquires it explicitly.
 Decoder/conversion exceptions can advance state; offline callers must reset before
 retrying. The decoder is not an internally synchronized general-purpose shared object.
 
@@ -77,8 +75,9 @@ retain shared ownership of the selected immutable-endpoint HTTP client; no contr
 mutex is held while waiting for network I/O. Receive-state diagnostics have their
 own mutex so stopping/joining reception cannot deadlock a callback reading them.
 
-The monitor fetches network data before taking its snapshot mutex, then publishes
-a coherent snapshot. A ROS processing mutex serializes ingress, diagnostics and
+The monitor polls the sensor on its own thread, so a slow or absent sensor never
+stalls executor callbacks; it fetches before taking its snapshot mutex, then
+publishes a coherent snapshot that the executor's timer reports. A ROS processing mutex serializes ingress, diagnostics and
 decoder/configuration replacement; the native decoder remains single-writer. A
 separate configuration mutex serializes parameter batches and recovery, acquired before the
 processing mutex. Prepare the replacement decoder/buffer before any device writes,
