@@ -39,9 +39,8 @@ protected:
     config_.sensor_model = layout == Layout::Falcon ? SeyondSensorModel::FALCON_K
                            : layout == Layout::RobinW || layout == Layout::RobinWCompact
                              ? SeyondSensorModel::ROBIN_W
-                           : layout == Layout::RobinE1XCompact
-                             ? SeyondSensorModel::ROBIN_E1X
-                             : SeyondSensorModel::HUMMINGBIRD_D1;
+                           : layout == Layout::RobinE1XCompact ? SeyondSensorModel::ROBIN_E1X
+                                                               : SeyondSensorModel::HUMMINGBIRD_D1;
     config_.use_sensor_time = std::get<1>(GetParam());
     SeyondCalibrationData calibration;
     // The largest required compact table (RobinE1X); all nominal angles are zero.
@@ -61,7 +60,8 @@ protected:
   {
     Header header{};
     header.common.magic_number = 0x176a;
-    header.common.major_version = std::is_same_v<Header, SeyondFalconDataPacket> ? 1 : 4;  // short header is protocol 1
+    header.common.major_version =
+      std::is_same_v<Header, SeyondFalconDataPacket> ? 1 : 4;  // short header is protocol 1
     header.common.size = sizeof(header) + sizeof(Block);
     header.common.ts_start_us = static_cast<double>(timestamp_ns) / 1000;
     header.idx = frame;
@@ -133,6 +133,20 @@ TEST_P(SeyondFrameAssembly, AccumulatesPacketsUntilLastAndRetainsCompletedCloud)
   EXPECT_EQ(clouds_[0]->size(), 3U);
   EXPECT_EQ(clouds_[1]->size(), 1U);
   EXPECT_EQ(stamps_[1], expected_origin(1100000000));
+}
+
+TEST_P(SeyondFrameAssembly, EarlierPacketMovesTheOriginWithoutShiftingBufferedPoints)
+{
+  // A reordered packet starts before the buffered one; every point keeps its time.
+  EXPECT_FALSE(feed(41, 1, false, false, 1001000000).scan_complete);
+  EXPECT_FALSE(feed(41, 0, true, false, 1000000000).scan_complete);
+  EXPECT_TRUE(feed(41, 2, false, true, 1002000000).scan_complete);
+  ASSERT_EQ(clouds_.size(), 1U);
+  ASSERT_EQ(clouds_[0]->size(), 3U);
+  EXPECT_EQ(stamps_[0], expected_origin(1000000000));
+  EXPECT_EQ((*clouds_[0])[0].time_stamp, 1030000U);
+  EXPECT_EQ((*clouds_[0])[1].time_stamp, 30000U);
+  EXPECT_EQ((*clouds_[0])[2].time_stamp, 2030000U);
 }
 
 TEST_P(SeyondFrameAssembly, FrameIndexChangeFlushesPreviousAndKeepsNewPacket)

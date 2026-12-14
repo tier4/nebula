@@ -84,6 +84,9 @@ private:
     uint64_t packet_index, bool is_first_sub_frame, uint64_t packet_start_timestamp_ns,
     std::optional<uint64_t> receive_timestamp_ns);
 
+  /// Re-express buffered point times relative to a new scan start.
+  void rebase_point_timestamps(uint64_t old_start_ns, uint64_t new_start_ns);
+
   void parse_falcon_k(const SeyondFalconDataPacket * packet, const uint8_t * payload);
   void parse_robin_w_sphere(const SeyondDataPacket * packet);
   void parse_robin_compact(const SeyondDataPacket * packet);
