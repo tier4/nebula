@@ -127,5 +127,5 @@
       "readOnly": true
     }
   },
-  "$id": "nebula_seyond/schema/seyond.schema.json"
+  "$id": "nebula_seyond/schema/lidar_seyond.json"
 }

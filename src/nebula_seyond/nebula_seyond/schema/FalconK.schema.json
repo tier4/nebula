@@ -7,28 +7,28 @@
       "type": "object",
       "properties": {
         "host_ip": {
-          "$ref": "seyond.schema.json#/definitions/host_ip"
+          "$ref": "lidar_seyond.json#/definitions/host_ip"
         },
         "multicast_ip": {
-          "$ref": "seyond.schema.json#/definitions/multicast_ip"
+          "$ref": "lidar_seyond.json#/definitions/multicast_ip"
         },
         "sensor_ip": {
-          "$ref": "seyond.schema.json#/definitions/sensor_ip"
+          "$ref": "lidar_seyond.json#/definitions/sensor_ip"
         },
         "netmask": {
-          "$ref": "seyond.schema.json#/definitions/netmask"
+          "$ref": "lidar_seyond.json#/definitions/netmask"
         },
         "gateway": {
-          "$ref": "seyond.schema.json#/definitions/gateway"
+          "$ref": "lidar_seyond.json#/definitions/gateway"
         },
         "udp_port": {
-          "$ref": "seyond.schema.json#/definitions/udp_port"
+          "$ref": "lidar_seyond.json#/definitions/udp_port"
         },
         "udp_message_port": {
-          "$ref": "seyond.schema.json#/definitions/udp_message_port"
+          "$ref": "lidar_seyond.json#/definitions/udp_message_port"
         },
         "udp_status_port": {
-          "$ref": "seyond.schema.json#/definitions/udp_status_port"
+          "$ref": "lidar_seyond.json#/definitions/udp_status_port"
         },
         "sensor_model": {
           "type": "string",
@@ -37,19 +37,19 @@
           "readOnly": true
         },
         "use_sensor_time": {
-          "$ref": "seyond.schema.json#/definitions/use_sensor_time"
+          "$ref": "lidar_seyond.json#/definitions/use_sensor_time"
         },
         "frame_id": {
-          "$ref": "seyond.schema.json#/definitions/frame_id"
+          "$ref": "lidar_seyond.json#/definitions/frame_id"
         },
         "setup_sensor": {
-          "$ref": "seyond.schema.json#/definitions/setup_sensor"
+          "$ref": "lidar_seyond.json#/definitions/setup_sensor"
         },
         "return_mode": {
-          "$ref": "seyond.schema.json#/definitions/return_mode"
+          "$ref": "lidar_seyond.json#/definitions/return_mode"
         },
         "reflectance_mode": {
-          "$ref": "seyond.schema.json#/definitions/reflectance_mode"
+          "$ref": "lidar_seyond.json#/definitions/reflectance_mode"
         },
         "time_sync": {
           "type": "string",
@@ -80,19 +80,19 @@
           "readOnly": false
         },
         "udp_source_port": {
-          "$ref": "seyond.schema.json#/definitions/udp_source_port"
+          "$ref": "lidar_seyond.json#/definitions/udp_source_port"
         },
         "launch_hw": {
-          "$ref": "seyond.schema.json#/definitions/launch_hw"
+          "$ref": "lidar_seyond.json#/definitions/launch_hw"
         },
         "calibration_file": {
-          "$ref": "seyond.schema.json#/definitions/calibration_file"
+          "$ref": "lidar_seyond.json#/definitions/calibration_file"
         },
         "diag_span": {
-          "$ref": "seyond.schema.json#/definitions/diag_span"
+          "$ref": "lidar_seyond.json#/definitions/diag_span"
         },
         "recovery_timeout": {
-          "$ref": "seyond.schema.json#/definitions/recovery_timeout"
+          "$ref": "lidar_seyond.json#/definitions/recovery_timeout"
         }
       },
       "required": [
