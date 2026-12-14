@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifndef NEBULA_SEYOND_DECODERS__TESTS__SDK_REFERENCE__SYNTHETIC_ANGLE_TABLES_HPP_
-#define NEBULA_SEYOND_DECODERS__TESTS__SDK_REFERENCE__SYNTHETIC_ANGLE_TABLES_HPP_
+#ifndef NEBULA_SEYOND__NEBULA_SEYOND_DECODERS__TESTS__SDK_REFERENCE__SYNTHETIC_ANGLE_TABLES_HPP_
+#define NEBULA_SEYOND__NEBULA_SEYOND_DECODERS__TESTS__SDK_REFERENCE__SYNTHETIC_ANGLE_TABLES_HPP_
 
 // Deterministic, deliberately non-uniform angle tables shared by the reference
 // generator and the reference test. Both sides build the same bytes from this
@@ -30,7 +30,13 @@
 namespace nebula::drivers::sdk_reference
 {
 
-enum class TableKind : uint8_t { NONE = 0, ROBIN_W = 1, ROBIN_ELITE = 2, ROBIN_E2X = 3, HUMMINGBIRD = 4 };
+enum class TableKind : uint8_t {
+  NONE = 0,
+  ROBIN_W = 1,
+  ROBIN_ELITE = 2,
+  ROBIN_E2X = 3,
+  HUMMINGBIRD = 4
+};
 
 constexpr size_t table_header_size = 10;  // version (2 bytes) + table id (8 bytes)
 constexpr size_t table_reserved_size = 512;
@@ -72,7 +78,10 @@ inline int jitter(uint32_t seed, int span)
 }
 
 /// Degrees to packet angle units, in integer arithmetic (32768 units per 180 degrees).
-constexpr int degrees_to_units(int degrees) { return degrees * 32768 / 180; }
+constexpr int degrees_to_units(int degrees)
+{
+  return degrees * 32768 / 180;
+}
 
 /// Integer triangle wave in [-amplitude, amplitude] with a period of 256 steps.
 inline int wave(int step, int amplitude)
@@ -106,7 +115,8 @@ inline std::vector<uint8_t> make_table(TableKind kind)
       for (int column = 0; column < hummingbird_columns; ++column) {
         const auto seed = 0x48420000U + static_cast<uint32_t>(row * hummingbird_columns + column);
         // Stay inside the +/-70 x +/-50 degree field so only geometry is compared.
-        const int h = degrees_to_units(-65) + degrees_to_units(130) * column / (hummingbird_columns - 1) +
+        const int h = degrees_to_units(-65) +
+                      degrees_to_units(130) * column / (hummingbird_columns - 1) +
                       wave(row * 11, 70) + jitter(seed ^ 0x5555U, 9);
         const int v = degrees_to_units(-45) + degrees_to_units(90) * row / (hummingbird_rows - 1) +
                       wave(column * 7, 55) + jitter(seed, 9);
@@ -117,17 +127,19 @@ inline std::vector<uint8_t> make_table(TableKind kind)
     const int sets = polygon_set_count(kind);
     for (int facet = 0; facet < polygon_facets; ++facet) {
       for (int index = 0; index < polygon_table_size; ++index) {
-        for (int set = 0; set < sets; ++set) {
+        for (int set_index = 0; set_index < sets; ++set_index) {
           for (int receiver = 0; receiver < receivers_per_set; ++receiver) {
             const auto seed =
               (static_cast<uint32_t>(kind) << 24) ^
-              static_cast<uint32_t>(((facet * polygon_table_size + index) * sets + set) * 8 + receiver);
+              static_cast<uint32_t>(
+                ((facet * polygon_table_size + index) * sets + set_index) * 8 + receiver);
             // Span slightly past +/-60 degrees so the Robin field-of-view cut is exercised.
-            const int h = degrees_to_units(-66) + degrees_to_units(132) * index / (polygon_table_size - 1) +
-                          64 * facet + 13 * receiver - 5 * set + wave(index * 37 + set * 101, 110) +
+            const int h = degrees_to_units(-66) +
+                          degrees_to_units(132) * index / (polygon_table_size - 1) + 64 * facet +
+                          13 * receiver - 5 * set_index + wave(index * 37 + set_index * 101, 110) +
                           jitter(seed ^ 0xa5a5U, 5);
             const int v = degrees_to_units(-12) +
-                          degrees_to_units(24) * (set * receivers_per_set + receiver) /
+                          degrees_to_units(24) * (set_index * receivers_per_set + receiver) /
                             (sets * receivers_per_set) +
                           20 * facet + wave(index * 19 + receiver * 53, 45) + jitter(seed, 5);
             append_entry(bytes, v, h);
@@ -154,4 +166,4 @@ inline uint64_t fingerprint(const std::vector<uint8_t> & bytes)
 
 }  // namespace nebula::drivers::sdk_reference
 
-#endif  // NEBULA_SEYOND_DECODERS__TESTS__SDK_REFERENCE__SYNTHETIC_ANGLE_TABLES_HPP_
+#endif  // NEBULA_SEYOND__NEBULA_SEYOND_DECODERS__TESTS__SDK_REFERENCE__SYNTHETIC_ANGLE_TABLES_HPP_

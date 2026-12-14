@@ -124,8 +124,8 @@ std::vector<uint8_t> make_packet(const Case & spec, Lcg & rng)
   packet->is_last_sub_frame = 1;
   packet->long_distance_mode = spec.long_distance ? 1 : 0;
 
-  Radii falcon_radii(400, 60);    // 1/200 m units: 2 m start, 0.3 m apart
-  Radii robin_radii(800, 120);    // 1/400 m units: 2 m start, 0.3 m apart
+  Radii falcon_radii(400, 60);  // 1/200 m units: 2 m start, 0.3 m apart
+  Radii robin_radii(800, 120);  // 1/400 m units: 2 m start, 0.3 m apart
   auto * payload = reinterpret_cast<uint8_t *>(packet->payload);
   for (int i = 0; i < blocks_per_packet; ++i) {
     uint8_t * item = payload + i * item_size;
@@ -287,9 +287,9 @@ int main(int argc, char ** argv)
     Lcg rng(seed++);
     const auto packet_bytes = make_packet(spec, rng);
     const auto table = make_table(spec.table);
-    const char * table_data =
-      spec.table == TableKind::NONE ? nullptr
-                                    : reinterpret_cast<const char *>(table.data() + table_header_size);
+    const char * table_data = spec.table == TableKind::NONE
+                                ? nullptr
+                                : reinterpret_cast<const char *>(table.data() + table_header_size);
 
     std::vector<uint8_t> converted(1 << 20, 0);
     auto * dest = reinterpret_cast<InnoDataPacket *>(converted.data());

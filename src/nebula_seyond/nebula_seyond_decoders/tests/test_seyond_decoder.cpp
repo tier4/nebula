@@ -37,7 +37,8 @@ std::vector<uint8_t> make_packet(uint8_t type, uint8_t mode, const Block & block
 {
   Packet packet{};
   packet.common.magic_number = 0x176a;
-  packet.common.major_version = std::is_same_v<Packet, SeyondFalconDataPacket> ? 1 : 4;  // short header is protocol 1
+  packet.common.major_version =
+    std::is_same_v<Packet, SeyondFalconDataPacket> ? 1 : 4;  // short header is protocol 1
   packet.common.size = sizeof(Packet) + sizeof(Block);
   packet.common.ts_start_us = 1000000;
   packet.type = type;
