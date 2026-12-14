@@ -1247,9 +1247,23 @@ def restore_point_cloud_output(
     return True
 
 
-def verify_final_state(sensor_ip: str, required: bool) -> None:
-    """Read the sensor back and say whether it is streaming.
+def canonical_mode(raw: str | None, values: dict[str, int], names: dict[int, str]) -> str | None:
+    """Name a mode given by name or number the way readback reports it."""
+    return None if raw is None else names[values[raw]]
 
+
+def readback_matches(requested: Any, actual: Any) -> bool:
+    if isinstance(requested, float):
+        return isinstance(actual, (int, float)) and math.isclose(actual, requested, abs_tol=1e-3)
+    return actual == requested
+
+
+def verify_final_state(
+    sensor_ip: str, required: bool, requested: dict[str, Any] | None = None
+) -> None:
+    """Read the sensor back, compare the settings written in this run, report streaming.
+
+    ``requested`` maps ConfigInfo field names to the values written in this run.
     When ``required``, a readback failure fails the command instead of being noted.
     """
     print("\nFinal State Verification:")
@@ -1259,7 +1273,21 @@ def verify_final_state(sensor_ip: str, required: bool) -> None:
         print(f"  Sensor IP:     {final_config.sensor_ip}")
         print(f"  Subnet Mask:   {final_config.mask}")
         print(f"  Destination:   {final_config.destination_ip}:{final_config.data_port}")
+        unconfirmed = []
+        for name, value in (requested or {}).items():
+            actual = getattr(final_config, name)
+            matches = readback_matches(value, actual)
+            if not matches:
+                unconfirmed.append(name)
+            shown = "unavailable" if actual is None else actual
+            print(f"  {name}: {shown} (requested {value})" + ("" if matches else " <- differs"))
         print(f"  Stream Status: {final_status.status.get('stream_status', 'Unknown')}")
+        if unconfirmed:
+            print(
+                f"\nWarning: the sensor does not read back {', '.join(unconfirmed)} as "
+                "requested. It acknowledged the change, but may need a reboot to apply "
+                "it or may not support it; confirm on the device."
+            )
         print(f"  Data Sent:     {final_status.status.get('data_sent', '0')}")
 
         raw_status = final_status.status.get("stream_status")
@@ -1644,7 +1672,7 @@ def main() -> None:
     # destination Robin E1X firmware reports, that a four-field write cannot carry.
     applied_udp_ports_ip = None
     try:
-        # 1. Network settings first (affects subnet validation)
+        # 1. Network settings (always made on their own; see the argument checks)
         if network_change_requested:
             # The SDK sends twelve octets for every model: lidar_util's set_network
             # splits its dotted arguments before writing "set_network %u" twelve times.
@@ -1664,12 +1692,12 @@ def main() -> None:
             )
             print(Syntax(f"python3 {sys.argv[0]} --sensor-ip {new_sensor_ip}", "console"))
 
-        # 4. Download Calibration Files
+        # 2. Download calibration files
         if args.download:
             print("\nDownloading calibration files...")
             downloaded = False
 
-            # 1. Try anglehv_table via HTTP (prefer 8010)
+            # a. Try anglehv_table via HTTP (prefer 8010)
             try:
                 print("Checking anglehv_table...", end=" ", flush=True)
                 table_data = http_get(
@@ -1694,7 +1722,7 @@ def main() -> None:
             except Exception as e:
                 print(f"Skipped ({e})")
 
-            # 2. Try geo_yaml (cal file 0) via TCP
+            # b. Try geo_yaml (cal file 0) via TCP
             success = download_binary_file(
                 args.sensor_ip, "download_cal_file 0", "geo_calibration.yaml"
             )
@@ -1705,7 +1733,7 @@ def main() -> None:
                 )
             downloaded = downloaded or success
 
-            # 3. Try sn.yaml (cal file 1)
+            # c. Try sn.yaml (cal file 1)
             downloaded = (
                 download_binary_file(args.sensor_ip, "download_cal_file 1", "sn_calibration.yaml")
                 or downloaded
@@ -1713,8 +1741,7 @@ def main() -> None:
             if not downloaded:
                 raise OSError("No calibration files could be downloaded")
 
-        # 5. Summary
-        # 2. Destination settings (can depend on subnet)
+        # 3. Destination settings (can depend on subnet)
         if destination_change_requested:
             print(
                 "Changing destination IP/data_port/message_port/status_port from "
@@ -1772,12 +1799,14 @@ def main() -> None:
             else:
                 raise OSError(f"Could not set UDP destination: {last_err}")
 
+        # 4. Measurement settings
         apply_measurement_configuration(args.sensor_ip, args, horizontal_roi, vertical_roi)
     except BaseException:
         if pcs_stopped:
             restore_point_cloud_output(args.sensor_ip, applied_data_port, applied_udp_ports_ip)
         raise
 
+    # 5. Restart the point cloud output
     if pcs_stopped or args.start:
         start_point_cloud_output(args.sensor_ip, data_port, applied_udp_ports_ip)
 
@@ -1816,8 +1845,28 @@ def main() -> None:
             "new address with the command above."
         )
     else:
+        # Each measurement setting written in this run, as the readback names it.
+        requested = {
+            "return_mode": canonical_mode(
+                args.return_mode, RETURN_MODE_NAME_TO_VALUE, RETURN_MODE_VALUE_TO_NAME
+            ),
+            "reflectance_mode": canonical_mode(
+                args.reflectance_mode,
+                REFLECTANCE_MODE_NAME_TO_VALUE,
+                REFLECTANCE_MODE_VALUE_TO_NAME,
+            ),
+            "time_sync": canonical_mode(
+                args.time_sync, SYNC_MODE_NAME_TO_VALUE, SYNC_MODE_VALUE_TO_NAME
+            ),
+            "frame_rate": args.frame_rate,
+        }
+        if args.horizontal_roi is not None or args.vertical_roi is not None:
+            requested["horizontal_roi"] = float(horizontal_roi)
+            requested["vertical_roi"] = float(vertical_roi)
         verify_final_state(
-            args.sensor_ip, bool(config_needed or args.start or args.stop or args.reboot)
+            args.sensor_ip,
+            bool(config_needed or args.start or args.stop or args.reboot),
+            {name: value for name, value in requested.items() if value is not None},
         )
 
     if args.reboot:

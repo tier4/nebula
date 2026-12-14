@@ -20,7 +20,11 @@ Unknown return/reflectance mode values remain visible as their raw response stri
 HTTP bodies are read correctly whether the device closes its connection or keeps
 an HTTP/1.1 connection alive (Content-Length and chunked responses). Failed stop,
 reboot, streaming-control and requested-download operations exit nonzero; mutating
-commands also fail if final verification cannot be read. A download succeeds only
+commands also fail if final verification cannot be read. Final verification shows
+each return mode, reflectance mode, time synchronization, frame rate and ROI value
+written in the run as read back next to the requested value, and warns when they
+differ; such a difference is reported for the operator to check, not treated as a
+failure, since some settings may only apply after a reboot. A download succeeds only
 when at least one requested calibration artifact was written. Unsupported optional
 artifacts may be absent, so inspect the reported filenames for the model's needs.
 A successful HTTP status does not override an explicit command error in its body;

@@ -1505,27 +1505,90 @@ def test_declined_network_change_does_not_stop_or_mutate_sensor(monkeypatch, cli
         transport.assert_not_called()
 
 
+STOP = [("enabled", "0")]
+RESTART_HTTP = [("enabled", "1"), ("mode", "3")]
+RESTART_RAW = ["start", "start direct 2371"]
+
+
 @pytest.mark.parametrize(
-    "options",
+    "options,http_calls,raw_calls",
     [
-        ["--stop"],
-        ["--start"],
-        ["--reboot"],
-        ["--time-sync", "PTP"],
-        ["--return-mode", "Dual"],
-        ["--reflectance-mode", "Reflectivity"],
-        ["--frame-rate", "20"],
-        ["--horizontal-roi", "1"],
-        ["--vertical-roi", "2"],
-        ["--destination-ip", "192.168.1.4"],
-        ["--data-port", "2374"],
-        ["--new-sensor-ip", "192.168.1.5"],
+        (["--stop"], STOP, []),
+        (["--start"], RESTART_HTTP, RESTART_RAW),
+        (["--reboot"], [("reboot", "1")], []),
+        (
+            ["--time-sync", "PTP"],
+            STOP + RESTART_HTTP,
+            ["set_i_config time time_stamping 1", *RESTART_RAW],
+        ),
+        (["--return-mode", "Dual"], STOP + [("return_mode", "2")] + RESTART_HTTP, RESTART_RAW),
+        (
+            ["--reflectance-mode", "Reflectivity"],
+            STOP + [("reflectance_mode", "2")] + RESTART_HTTP,
+            RESTART_RAW,
+        ),
+        (
+            ["--frame-rate", "20"],
+            STOP + RESTART_HTTP,
+            ["set_i_config motor galvo_framerate 20.000000", *RESTART_RAW],
+        ),
+        (
+            ["--horizontal-roi", "1"],
+            STOP + [("roi", "1.000000,0.000000")] + RESTART_HTTP,
+            RESTART_RAW,
+        ),
+        (
+            ["--vertical-roi", "2"],
+            STOP + [("roi", "0.000000,2.000000")] + RESTART_HTTP,
+            RESTART_RAW,
+        ),
+        (
+            ["--destination-ip", "192.168.1.4"],
+            STOP + [("udp_ports_ip", "2371,2372,2373,192.168.1.4")] + RESTART_HTTP,
+            ["set_attribute udp_ports_ip=2371,2372,2373,192.168.1.4", *RESTART_RAW],
+        ),
+        (
+            ["--data-port", "2374"],
+            STOP + [("udp_ports_ip", "2374,2372,2373,192.168.1.3")] + RESTART_HTTP,
+            [
+                "set_attribute udp_ports_ip=2374,2372,2373,192.168.1.3",
+                "start",
+                "start direct 2374",
+            ],
+        ),
+        (
+            ["--new-sensor-ip", "192.168.1.5"],
+            [],
+            ["set_network 192 168 1 5 255 255 255 0 0 0 0 0"],
+        ),
     ],
 )
-def test_cli_mutations(monkeypatch, cli_environment, options):
+def test_cli_mutations(monkeypatch, cli_environment, options, http_calls, raw_calls):
     monkeypatch.setattr(sys, "argv", ["seyond_config.py", "--sensor-ip", "192.168.1.2", *options])
     cli.main()
-    assert any(transport.called for transport in cli_environment)
+    http, raw = cli_environment
+    assert http.call_args_list == [call("192.168.1.2", *values) for values in http_calls]
+    assert raw.call_args_list == [call("192.168.1.2", command) for command in raw_calls]
+
+
+@pytest.mark.parametrize(
+    "options,shown,differs",
+    [
+        (["--time-sync", "1"], "time_sync: PTP (requested PTP)", False),
+        (["--return-mode", "2"], "return_mode: Single (requested Dual)", True),
+        (["--frame-rate", "10"], "frame_rate: 10.0 (requested 10.0)", False),
+        (["--frame-rate", "20"], "frame_rate: 10.0 (requested 20.0)", True),
+        (["--vertical-roi", "2"], "vertical_roi: 0.0 (requested 2.0)", True),
+    ],
+)
+def test_final_verification_reads_back_requested_settings(
+    monkeypatch, cli_environment, capsys, options, shown, differs
+):
+    monkeypatch.setattr(sys, "argv", ["seyond_config.py", "--sensor-ip", "192.168.1.2", *options])
+    cli.main()
+    output = capsys.readouterr().out
+    assert shown in output
+    assert ("does not read back" in output) == differs
 
 
 @pytest.mark.parametrize(
