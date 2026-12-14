@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#pragma once
+#ifndef NEBULA_SEYOND__HW_INTERFACE_WRAPPER_HPP_
+#define NEBULA_SEYOND__HW_INTERFACE_WRAPPER_HPP_
 
 #include <nebula_core_common/nebula_status.hpp>
 #include <nebula_core_ros/agnocast_wrapper/node.hpp>
@@ -53,3 +54,5 @@ private:
 };
 
 }  // namespace nebula::ros
+
+#endif  // NEBULA_SEYOND__HW_INTERFACE_WRAPPER_HPP_
