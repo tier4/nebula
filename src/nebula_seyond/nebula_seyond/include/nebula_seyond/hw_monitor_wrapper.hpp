@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#pragma once
+#ifndef NEBULA_SEYOND__HW_MONITOR_WRAPPER_HPP_
+#define NEBULA_SEYOND__HW_MONITOR_WRAPPER_HPP_
 
 #include <diagnostic_updater/diagnostic_updater.hpp>
 #include <nebula_core_common/nebula_status.hpp>
@@ -88,3 +89,5 @@ private:
 };
 
 }  // namespace nebula::ros
+
+#endif  // NEBULA_SEYOND__HW_MONITOR_WRAPPER_HPP_
