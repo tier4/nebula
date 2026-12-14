@@ -41,15 +41,16 @@ The `sensor_model` parameter below decides which sensor driver is launched.
 
 ## Seyond LiDARs
 
-| Model         | `sensor_model` | Configuration file       | Validation                      |
-| ------------- | -------------- | ------------------------ | ------------------------------- |
-| FalconK       | FalconK        | FalconK.param.yaml       | Synthetic and optional captures |
-| RobinW        | RobinW         | RobinW.param.yaml        | Synthetic and optional captures |
-| RobinE1X      | RobinE1X       | RobinE1X.param.yaml      | Synthetic and optional captures |
-| HummingbirdD1 | HummingbirdD1  | HummingbirdD1.param.yaml | Synthetic and optional captures |
+| Model         | `sensor_model` | Configuration file       | Test status |
+| ------------- | -------------- | ------------------------ | ----------- |
+| FalconK       | FalconK        | FalconK.param.yaml       | ⚠️          |
+| RobinW        | RobinW         | RobinW.param.yaml        | ⚠️          |
+| RobinE1X      | RobinE1X       | RobinE1X.param.yaml      | ⚠️          |
+| HummingbirdD1 | HummingbirdD1  | HummingbirdD1.param.yaml | ⚠️          |
 
-Live device, firmware, and PTP acceptance remain required for all four models.
-See [Seyond LiDARs](seyond_lidars.md) for feature coverage and limitations.
+Decoding is checked against the vendor SDK's point conversion for every model;
+live device, firmware, and PTP acceptance remain outstanding. See
+[Seyond LiDARs](seyond_lidars.md) for feature coverage and limitations.
 
 ## Continental radars
 
