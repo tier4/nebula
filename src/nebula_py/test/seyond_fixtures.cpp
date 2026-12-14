@@ -6,11 +6,13 @@
 #include <nebula_seyond_decoders/packet_validation.hpp>
 
 #include <pybind11/pybind11.h>
+#include <pybind11/stl.h>
 
 #include <cstdint>
 #include <cstring>
 #include <exception>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -87,11 +89,26 @@ PYBIND11_MODULE(_seyond_fixtures, module)
     worker.join();
     if (error) std::rethrow_exception(error);
   });
-  module.def("packets", [](const std::string & model) -> py::list {
-    if (model == "FalconK") return seyond_packets<SeyondFalconDataPacket, SeyondBlock>(1);
-    if (model == "RobinW") return seyond_packets<SeyondDataPacket, SeyondEnBlock>(7);
-    if (model == "RobinE1X") return seyond_packets<SeyondDataPacket, SeyondEnBlock>(5);
-    if (model == "HummingbirdD1") return seyond_packets<SeyondDataPacket, SeyondCoBlock>(22);
-    throw std::invalid_argument("Unknown test model");
+  // type replaces the model's point cloud item type; the packet layout stays the model's.
+  module.def(
+    "packets",
+    [](const std::string & model, std::optional<uint8_t> type) -> py::list {
+      if (model == "FalconK") {
+        return seyond_packets<SeyondFalconDataPacket, SeyondBlock>(type.value_or(1));
+      }
+      if (model == "RobinW") {
+        return seyond_packets<SeyondDataPacket, SeyondEnBlock>(type.value_or(7));
+      }
+      if (model == "RobinE1X") {
+        return seyond_packets<SeyondDataPacket, SeyondEnBlock>(type.value_or(5));
+      }
+      if (model == "HummingbirdD1") {
+        return seyond_packets<SeyondDataPacket, SeyondCoBlock>(type.value_or(22));
+      }
+      throw std::invalid_argument("Unknown test model");
+    },
+    py::arg("model"), py::arg("type") = std::nullopt);
+  module.def("compact_packets", [](uint8_t type) {
+    return seyond_packets<SeyondDataPacket, SeyondCoBlock>(type);
   });
 }

@@ -44,6 +44,14 @@ using nebula::python::deserialize;
 using nebula::python::serialize;
 using nebula_msgs::msg::NebulaPacket;
 
+// The values of nebula_py.DecodeError, which the decoders of all vendors share.
+enum DecodeError : int {
+  PACKET_PARSE_FAILED = 0,
+  DRIVER_NOT_OK = 1,
+  INVALID_PACKET_SIZE = 2,
+  PACKET_IGNORED = 3,
+};
+
 uint64_t timestamp(const builtin_interfaces::msg::Time & stamp)
 {
   if (stamp.sec < 0 || stamp.nanosec >= 1000000000U) {
@@ -148,6 +156,8 @@ public:
   }
 
 private:
+  // The decoder reports why a packet was rejected only through its telemetry counters, at most
+  // one of which a packet increments. Each maps to the nebula_py.DecodeError that fits it best.
   std::optional<int> decode_packet(const NebulaPacket & packet) override
   {
     const auto & telemetry = decoder_->telemetry();
@@ -155,11 +165,12 @@ private:
     const auto unsupported = telemetry.unsupported_packets.load();
     const auto uncalibrated = telemetry.missing_calibration_packets.load();
     decoder_->unpack(packet.data, timestamp(packet.stamp));
-    if (
-      telemetry.invalid_packets.load() != invalid ||
-      telemetry.unsupported_packets.load() != unsupported ||
-      telemetry.missing_calibration_packets.load() != uncalibrated)
-      return 0;
+    // Truncated, corrupt (bad magic number or checksum) or inconsistent packets.
+    if (telemetry.invalid_packets.load() != invalid) return PACKET_PARSE_FAILED;
+    // Intact packets whose type or layout is not point cloud data of the configured model.
+    if (telemetry.unsupported_packets.load() != unsupported) return PACKET_IGNORED;
+    // Point cloud packets that the decoder cannot project without (more) calibration data.
+    if (telemetry.missing_calibration_packets.load() != uncalibrated) return DRIVER_NOT_OK;
     return std::nullopt;
   }
   SeyondSensorConfiguration config_;

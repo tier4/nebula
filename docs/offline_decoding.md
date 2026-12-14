@@ -42,9 +42,18 @@ Incomplete final frames are not automatically flushed. Results are invariant to
 batch partitioning for a valid ordered packet stream.
 
 `DecodeResult.lost_packets` is `None`: no exact packet-loss count is promised.
-Packet errors are aggregated through the shared `DecodeError` counters. The adapter
-does not implement shared point filters, range/FoV filters, or keep masks; unsupported
-filter settings are rejected, not silently applied. Sensor ROI is not software
+The packets that the decoder rejects are counted by the shared `DecodeError` reasons:
+
+| `DecodeError`         | Seyond decoder telemetry      | Packets                                                                     |
+| --------------------- | ----------------------------- | --------------------------------------------------------------------------- |
+| `PACKET_PARSE_FAILED` | `invalid_packets`             | Truncated or corrupt (magic number, checksum) packets, inconsistent headers |
+| `PACKET_IGNORED`      | `unsupported_packets`         | Intact packets without point cloud data of the configured model and layout  |
+| `DRIVER_NOT_OK`       | `missing_calibration_packets` | Compact point cloud packets that the loaded calibration cannot project      |
+
+`INVALID_PACKET_SIZE` is not reported: the decoder counts size errors as invalid packets.
+
+The adapter does not implement shared point filters, range/FoV filters, or keep masks;
+unsupported filter settings are rejected, not silently applied. Sensor ROI is not software
 filtering. See [Seyond LiDARs](seyond_lidars.md) for geometry and device limitations.
 
 Python bindings are installed by building `nebula_py`. Tests cover serialized and

@@ -264,6 +264,57 @@ def test_errors_are_counted_and_bad_calls_do_not_decode(case):
     )
 
 
+def stamped(payloads):
+    """Packets received before those of the case fixture."""
+    packets = []
+    for index, payload in enumerate(payloads):
+        packet = NebulaPacket(data=payload)
+        packet.stamp.sec = 100 + index
+        packets.append(packet)
+    return NebulaPackets(packets=packets)
+
+
+def test_intact_packets_without_point_cloud_data_are_ignored(case):
+    model, _, create, packets = case
+    decoder = create()
+    # An item type that no model decodes, e.g. a status message, in an intact packet.
+    result = decoder.decode(stamped(_fixtures.packets(model, 255)))
+    assert result.errors == {DecodeError.PACKET_IGNORED: 3}
+    assert not result.results
+    assert_clouds_equal(
+        decoder.decode(NebulaPackets(packets=packets)),
+        create().decode(NebulaPackets(packets=packets)),
+    )
+
+
+@pytest.mark.parametrize(
+    "model,other", [("RobinW", "RobinE1X"), ("RobinE1X", "RobinW"), ("RobinW", "HummingbirdD1")]
+)
+def test_point_clouds_of_another_model_are_ignored(model, other):
+    decoder = SeyondDecoder({"sensor_model": model, "frame_id": "lidar", "return_mode": "Single"})
+    result = decoder.decode(stamped(_fixtures.packets(other)))
+    assert result.errors == {DecodeError.PACKET_IGNORED: 3}
+    assert not result.results
+
+
+@pytest.mark.parametrize("model,compact_type", [("RobinW", 13), ("RobinE1X", 19)])
+def test_compact_packets_without_calibration_are_counted_separately(model, compact_type):
+    decoder = SeyondDecoder({"sensor_model": model, "frame_id": "lidar", "return_mode": "Single"})
+    result = decoder.decode(stamped(_fixtures.compact_packets(compact_type)))
+    assert result.errors == {DecodeError.DRIVER_NOT_OK: 3}
+    assert not result.results
+
+
+def test_error_kinds_are_counted_per_batch(case):
+    model, _, create, _ = case
+    decoder = create()
+    corrupt = bytearray(_fixtures.packets(model)[0])
+    corrupt[-1] ^= 0xFF
+    batch = stamped([bytes(corrupt), b"short", *_fixtures.packets(model, 255)[:2]])
+    result = decoder.decode(batch)
+    assert result.errors == {DecodeError.PACKET_PARSE_FAILED: 2, DecodeError.PACKET_IGNORED: 2}
+
+
 def test_configuration_errors_and_calibration_policy(case):
     model, parameters, create, _ = case
     invalid = dict(parameters, frame_id="")
