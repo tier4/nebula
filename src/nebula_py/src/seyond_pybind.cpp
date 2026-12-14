@@ -21,6 +21,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -34,9 +35,11 @@ namespace
 using nebula::drivers::NebulaPointCloudPtr;
 using nebula::drivers::reflectance_mode_from_string_seyond;
 using nebula::drivers::return_mode_from_string_seyond;
+using nebula::drivers::ReturnMode;
 using nebula::drivers::seyond_sensor_model_from_string;
 using nebula::drivers::SeyondCalibrationData;
 using nebula::drivers::SeyondDecoder;
+using nebula::drivers::SeyondReflectanceMode;
 using nebula::drivers::SeyondSensorConfiguration;
 using nebula::drivers::SeyondSensorModel;
 using nebula::drivers::validate_decoder_settings;
@@ -51,6 +54,44 @@ enum DecodeError : int {
   INVALID_PACKET_SIZE = 2,
   PACKET_IGNORED = 3,
 };
+
+// The inverses of the *_from_string functions, as the parameter files spell the values. None for
+// values that no string maps to.
+std::optional<std::string> sensor_model_name(SeyondSensorModel model)
+{
+  if (model == SeyondSensorModel::UNKNOWN) return std::nullopt;
+  std::ostringstream name;
+  name << model;
+  return name.str();
+}
+
+std::optional<std::string> return_mode_name(ReturnMode mode)
+{
+  switch (mode) {
+    case ReturnMode::STRONGEST:
+      return "Single";
+    case ReturnMode::DUAL:
+      return "Dual";
+    case ReturnMode::DUAL_LAST_STRONGEST:
+      return "StrongestFurthest";
+    default:
+      return std::nullopt;
+  }
+}
+
+std::optional<std::string> reflectance_mode_name(SeyondReflectanceMode mode)
+{
+  switch (mode) {
+    case SeyondReflectanceMode::NONE:
+      return "None";
+    case SeyondReflectanceMode::INTENSITY:
+      return "Intensity";
+    case SeyondReflectanceMode::REFLECTIVITY:
+      return "Reflectivity";
+    default:
+      return std::nullopt;
+  }
+}
 
 uint64_t timestamp(const builtin_interfaces::msg::Time & stamp)
 {
@@ -189,17 +230,24 @@ PYBIND11_MODULE(_seyond_pybind, module)
     .def_readwrite("frame_id", &SeyondSensorConfiguration::frame_id)
     .def_readwrite("use_sensor_time", &SeyondSensorConfiguration::use_sensor_time)
     .def_property(
-      "sensor_model", nullptr,
+      "sensor_model",
+      [](const SeyondSensorConfiguration & config) {
+        return sensor_model_name(config.sensor_model);
+      },
       [](SeyondSensorConfiguration & config, const std::string & value) {
         config.sensor_model = seyond_sensor_model_from_string(value);
       })
     .def_property(
-      "return_mode", nullptr,
+      "return_mode",
+      [](const SeyondSensorConfiguration & config) { return return_mode_name(config.return_mode); },
       [](SeyondSensorConfiguration & config, const std::string & value) {
         config.return_mode = return_mode_from_string_seyond(value);
       })
     .def_property(
-      "reflectance_mode", nullptr,
+      "reflectance_mode",
+      [](const SeyondSensorConfiguration & config) {
+        return reflectance_mode_name(config.reflectance_mode);
+      },
       [](SeyondSensorConfiguration & config, const std::string & value) {
         config.reflectance_mode = reflectance_mode_from_string_seyond(value);
       });

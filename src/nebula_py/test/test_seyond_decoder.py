@@ -488,6 +488,31 @@ def test_unsupported_options_are_named(case, option):
         SeyondDecoder(parameters | {option: 1})
 
 
+def test_configuration_settings_read_back_as_parameter_values():
+    from nebula_py._seyond_pybind import SeyondSensorConfiguration
+
+    config = SeyondSensorConfiguration()
+    assert (config.sensor_model, config.return_mode, config.reflectance_mode) == (
+        None,
+        "Single",
+        "Reflectivity",
+    )
+    for setting, values in [
+        ("sensor_model", MODELS),
+        ("return_mode", ["Single", "Dual", "StrongestFurthest"]),
+        ("reflectance_mode", ["None", "Intensity", "Reflectivity"]),
+    ]:
+        for value in values:
+            setattr(config, setting, value)
+            assert getattr(config, setting) == value
+    config.sensor_model = "robin_e1x"
+    config.return_mode = "3"
+    assert (config.sensor_model, config.return_mode) == ("RobinE1X", "StrongestFurthest")
+    config.sensor_model = "unsupported"
+    config.return_mode = "unsupported"
+    assert (config.sensor_model, config.return_mode) == (None, None)
+
+
 @pytest.mark.parametrize("value", [None, 42, []])
 def test_calibration_path_requires_string(value):
     with pytest.raises(ValueError, match="string"):
