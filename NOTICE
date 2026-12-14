@@ -13,14 +13,16 @@ License applies to the work as a whole; each component below is governed by the
 license named with it.
 
 --------------------------------------------------------------------------------
-Seyond (Innovusion) NPS adjustment tables
+Seyond (Innovusion) geometry tables
 --------------------------------------------------------------------------------
 
 Files:
   src/nebula_seyond/nebula_seyond_decoders/include/nebula_seyond_decoders/
     falcon_nps_adjustment.hpp
     robin_w_nps_adjustment.hpp
+    robin_elite_nps_adjustment.hpp
     robin_e2x_nps_adjustment.hpp
+    robin_channel_mapping.hpp
 
 Copyright (C) 2021 - Innovusion Inc. All Rights Reserved.
 
@@ -28,8 +30,8 @@ License: BSD 2-Clause "Simplified" License (SPDX: BSD-2-Clause)
 Full license text:
   src/nebula_seyond/nebula_seyond_decoders/LICENSE.vendor
 
-These are numeric geometry-correction tables extracted from the public Seyond
-LiDAR SDK. They contain no vendor source code, and the SDK itself is neither
-bundled nor required to build or run this driver. Provenance, including the
-pinned upstream commit and per-table verification, is recorded in:
+These are numeric geometry-correction tables and receiver-to-line mappings
+extracted from the public Seyond LiDAR SDK. The SDK itself is neither bundled
+nor required to build or run this driver. Provenance and per-table
+verification are recorded in:
   src/nebula_seyond/nebula_seyond_decoders/VENDOR_PROVENANCE.md
