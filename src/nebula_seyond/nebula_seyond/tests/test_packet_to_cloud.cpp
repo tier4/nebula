@@ -25,6 +25,7 @@
 #include <thread>
 #include <tuple>
 #include <utility>
+#include <type_traits>
 #include <vector>
 
 namespace
@@ -50,7 +51,8 @@ std::vector<uint8_t> wire_packet(int mode, int type, Block block, size_t returns
 {
   Header header{};
   header.common.magic_number = 0x176a;
-  header.common.major_version = 4;
+  // The short header is protocol 1; later protocols use the full header.
+  header.common.major_version = std::is_same_v<Header, SeyondFalconDataPacket> ? 1 : 4;
   header.common.ts_start_us = 1000000;
   header.type = type;
   header.multi_return_mode = mode;
@@ -80,11 +82,12 @@ nebula_msgs::msg::NebulaPackets make_packets(const std::string & model, int mode
   if (model == "FalconK") {
     packet.data =
       wire_packet<SeyondFalconDataPacket>(mode, 1, SeyondBlockDual{}, mode == 1 ? 4 : 8);
-  } else if (model == "HummingbirdD1") {
-    packet.data = wire_packet<SeyondDataPacket>(mode, 22, CompactReturns{}, mode == 1 ? 8 : 16);
+  } else if (model == "RobinW") {
+    packet.data = wire_packet<SeyondDataPacket>(mode, 7, SeyondEnBlockDual{}, mode == 1 ? 4 : 8);
   } else {
+    // Robin E1X streams Robin Elite compact items; Hummingbird its own compact items.
     packet.data = wire_packet<SeyondDataPacket>(
-      mode, model == "RobinW" ? 7 : 5, SeyondEnBlockDual{}, mode == 1 ? 4 : 8);
+      mode, model == "RobinE1X" ? 16 : 22, CompactReturns{}, mode == 1 ? 8 : 16);
   }
   return packets;
 }
@@ -154,7 +157,8 @@ TEST_P(PacketToCloudTest, GeneratedPacketsPublishAllCloudFormatsThroughRosOrPass
   options.append_parameter_override("frame_id", "test_lidar");
   options.append_parameter_override("use_sensor_time", true);
   options.append_parameter_override("return_mode", requested_return_mode(model, mode));
-  if (model == "HummingbirdD1")
+  // Compact layouts (Robin E1X, Hummingbird) need an angle table to project points.
+  if (model == "RobinE1X" || model == "HummingbirdD1")
     options.append_parameter_override("calibration_file", calibration_path_);
   auto wrapper = std::make_shared<nebula::ros::SeyondRosWrapper>(options);
   // Both sockets opt into reuse; keep the port reserved until the receiver owns it.
@@ -279,7 +283,7 @@ TEST_P(IntraProcessPacketToCloudTest, EachOutputPublishesWhenItIsTheOnlyCloudSub
     options.append_parameter_override("frame_id", "test_lidar");
     options.append_parameter_override("use_sensor_time", true);
     options.append_parameter_override("return_mode", requested_return_mode(model, mode));
-    if (model == "HummingbirdD1")
+    if (model == "RobinE1X" || model == "HummingbirdD1")
       options.append_parameter_override("calibration_file", calibration_path_);
     auto wrapper = std::make_shared<nebula::ros::SeyondRosWrapper>(options);
     rclcpp::NodeOptions probe_options;
