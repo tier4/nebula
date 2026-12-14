@@ -72,6 +72,9 @@ a batch. Decode/conversion failures can still partially advance state: call `res
 before retrying or replaying older data. Incomplete final frames are not flushed.
 `lost_packets` is `None`; point filters, software range/FoV filters, and keep masks
 are not supported by this adapter. Unsupported filter parameters are rejected.
+`errors` counts corrupt packets as `PACKET_PARSE_FAILED`, intact packets without point
+cloud data of the configured model as `PACKET_IGNORED`, and compact packets that the
+calibration cannot project as `DRIVER_NOT_OK`.
 
 No ROS node/context is created, but ROS serialization and message packages remain
 dependencies. See [Offline decoding](../../docs/offline_decoding.md) for contracts
