@@ -257,6 +257,15 @@ Status SeyondHwInterface::sensor_interface_start()
       if (status == Status::OK && parse_ipv4_octets(destination)) {
         state.destination_ip = destination;
         state.destination_from_sensor = true;
+        const auto & host_ip = sensor_config_.connection.host_ip;
+        const auto destination_octets = parse_ipv4_octets(destination);
+        const bool broadcast = destination_octets && (*destination_octets)[3] == 255;
+        if (destination != host_ip && host_ip != "0.0.0.0" && !broadcast) {
+          // Setup does not move the sensor's destination; say so instead of going quiet.
+          state.control_plane_message = "Sensor streams to " + destination +
+                                        ", not host_ip " + host_ip +
+                                        "; no packets arrive unless this host owns that address";
+        }
       } else {
         state.control_plane_message =
           "Destination query unavailable or malformed; using configured receive endpoint";
@@ -277,10 +286,11 @@ Status SeyondHwInterface::sensor_interface_start()
     connections::UdpSocket::Builder builder{host_ip, port};
     builder.set_mtu(k_seyond_udp_mtu).set_socket_buffer_size(k_seyond_udp_socket_buffer_size);
     if (is_multicast) {
-      builder.join_multicast_group(destination_ip)
-        .limit_to_sender_endpoint(
-          sensor_config_.connection.sensor_ip, sensor_config_.connection.udp_source_port);
+      builder.join_multicast_group(destination_ip);
     }
+    // Accept only the configured sensor, as the other vendors' receivers do.
+    builder.limit_to_sender_endpoint(
+      sensor_config_.connection.sensor_ip, sensor_config_.connection.udp_source_port);
 
     udp_socket_.emplace(std::move(builder).bind());
   } catch (const std::exception &) {

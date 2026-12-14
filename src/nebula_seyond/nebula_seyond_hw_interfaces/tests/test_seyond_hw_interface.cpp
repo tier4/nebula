@@ -752,6 +752,21 @@ TEST(SeyondTransport, UnavailableDestinationQueryFallsBackWithDiagnosticState)
   EXPECT_EQ(hw.sensor_interface_stop(), Status::OK);
 }
 
+TEST(SeyondTransport, ReportsASensorStreamingToAnotherHost)
+{
+  SensorServer http(true, [](const auto &) { return "2371,2372,2373,10.9.8.7"; });
+  auto config = configuration();
+  config.sensor_model = SeyondSensorModel::HUMMINGBIRD_D1;
+  SeyondHwInterface hw(config, {http.port(), 0});
+  ASSERT_EQ(hw.register_scan_callback([](auto &, const auto &) {}), Status::OK);
+  ASSERT_EQ(hw.sensor_interface_start(), Status::OK);
+  const auto state = hw.receive_state();
+  EXPECT_TRUE(state.destination_from_sensor);
+  EXPECT_NE(state.control_plane_message.find("10.9.8.7"), std::string::npos)
+    << state.control_plane_message;
+  EXPECT_EQ(hw.sensor_interface_stop(), Status::OK);
+}
+
 TEST(SeyondTransport, MalformedDestinationQueryFallsBackWithDiagnosticState)
 {
   SensorServer http(true, [](const auto &) { return "bad"; });
