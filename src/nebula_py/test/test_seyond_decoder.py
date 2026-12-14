@@ -33,6 +33,22 @@ _spec.loader.exec_module(_fixtures)
 MODELS = ["FalconK", "RobinW", "RobinE1X", "HummingbirdD1"]
 
 
+def test_decode_error_is_vendor_neutral_and_reexported_by_hesai():
+    from nebula_py import hesai
+    from nebula_py import outputs
+    from nebula_py import seyond
+
+    assert hesai.DecodeError is outputs.DecodeError is seyond.DecodeError is DecodeError
+    assert DecodeError.__module__ == "nebula_py.outputs"
+    assert "DecodeError" in hesai.__all__
+    assert [(error.name, error.value) for error in DecodeError] == [
+        ("PACKET_PARSE_FAILED", 0),
+        ("DRIVER_NOT_OK", 1),
+        ("INVALID_PACKET_SIZE", 2),
+        ("PACKET_IGNORED", 3),
+    ]
+
+
 @pytest.mark.parametrize("native_worker", [False, True])
 def test_native_logger_acquires_gil(native_worker):
     records = []

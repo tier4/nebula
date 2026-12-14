@@ -18,8 +18,8 @@ from .config import load_parameters
 from .continental_ars548 import ARS548DecodeError
 from .continental_ars548 import ARS548SensorStatus
 from .continental_ars548 import ContinentalARS548Decoder
-from .hesai import DecodeError
 from .hesai import HesaiDecoder
+from .outputs import DecodeError
 from .outputs import DecodeResult
 from .outputs import Decoded
 from .seyond import SeyondDecoder
