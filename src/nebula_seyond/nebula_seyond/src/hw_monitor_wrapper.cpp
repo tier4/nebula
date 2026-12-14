@@ -7,8 +7,11 @@
 #include <diagnostic_msgs/msg/diagnostic_status.hpp>
 
 #include <chrono>
+#include <condition_variable>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <utility>
 
 namespace nebula::ros
@@ -50,13 +53,34 @@ void SeyondHwMonitorWrapper::initialize_diagnostics(
   diagnostic_updater.add(
     "seyond_configuration", this, &SeyondHwMonitorWrapper::check_configuration);
 
-  auto fetch = [this, &diagnostic_updater]() {
-    fetch_diagnostics();
-    diagnostic_updater.force_update();
-  };
-
+  // The executor only publishes the latest snapshot; the sensor is polled on
+  // its own thread, where each query may wait for its full timeout.
+  poller_ = std::thread([this] { poll_sensor(); });
+  auto publish = [&diagnostic_updater]() { diagnostic_updater.force_update(); };
   fetch_diagnostics_timer_ =
-    parent_node_->create_wall_timer(std::chrono::milliseconds(diag_span_ms_), std::move(fetch));
+    parent_node_->create_wall_timer(std::chrono::milliseconds(diag_span_ms_), std::move(publish));
+}
+
+SeyondHwMonitorWrapper::~SeyondHwMonitorWrapper()
+{
+  {
+    std::scoped_lock lock(poll_mutex_);
+    stop_polling_ = true;
+  }
+  poll_wakeup_.notify_all();
+  if (poller_.joinable()) poller_.join();
+}
+
+void SeyondHwMonitorWrapper::poll_sensor()
+{
+  std::unique_lock lock(poll_mutex_);
+  while (!stop_polling_) {
+    lock.unlock();
+    fetch_diagnostics();
+    lock.lock();
+    poll_wakeup_.wait_for(
+      lock, std::chrono::milliseconds(diag_span_ms_), [this] { return stop_polling_; });
+  }
 }
 
 void SeyondHwMonitorWrapper::fetch_diagnostics()

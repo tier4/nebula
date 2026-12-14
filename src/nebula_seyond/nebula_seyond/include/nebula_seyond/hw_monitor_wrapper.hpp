@@ -22,10 +22,12 @@
 #include <nebula_seyond_hw_interfaces/seyond_hw_interface.hpp>
 #include <rclcpp/rclcpp.hpp>
 
+#include <condition_variable>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
 
 namespace nebula::ros
 {
@@ -38,6 +40,9 @@ public:
     nebula::agnocast_wrapper::diagnostic_updater::Updater & diagnostic_updater,
     const std::shared_ptr<nebula::drivers::SeyondHwInterface> & hw_interface,
     const std::shared_ptr<const nebula::drivers::SeyondSensorConfiguration> & config);
+  ~SeyondHwMonitorWrapper();
+  SeyondHwMonitorWrapper(const SeyondHwMonitorWrapper &) = delete;
+  SeyondHwMonitorWrapper & operator=(const SeyondHwMonitorWrapper &) = delete;
 
   void on_config_change(
     const std::shared_ptr<const nebula::drivers::SeyondSensorConfiguration> & new_config);
@@ -59,6 +64,8 @@ private:
   void initialize_diagnostics(
     nebula::agnocast_wrapper::diagnostic_updater::Updater & diagnostic_updater);
   void fetch_diagnostics();
+  /// Poll the sensor off the executor so a slow or absent sensor cannot stall callbacks.
+  void poll_sensor();
   void check_connection(diagnostic_updater::DiagnosticStatusWrapper & diagnostics);
   void check_configuration(diagnostic_updater::DiagnosticStatusWrapper & diagnostics);
   [[nodiscard]] bool is_stale(const rclcpp::Time & stamp) const;
@@ -70,6 +77,10 @@ private:
   nebula::agnocast_wrapper::Node * const parent_node_;
   uint16_t diag_span_ms_;
   NEBULA_TIMER_PTR fetch_diagnostics_timer_;
+  std::mutex poll_mutex_;
+  std::condition_variable poll_wakeup_;
+  bool stop_polling_{false};
+  std::thread poller_;
   std::optional<rclcpp::Time> last_update_time_;
   MonitorSnapshot snapshot_;
   std::string last_error_;
