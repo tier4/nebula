@@ -288,9 +288,13 @@ Status SeyondHwInterface::sensor_interface_start()
     if (is_multicast) {
       builder.join_multicast_group(destination_ip);
     }
-    // Accept only the configured sensor, as the other vendors' receivers do.
-    builder.limit_to_sender_endpoint(
-      sensor_config_.connection.sensor_ip, sensor_config_.connection.udp_source_port);
+    // A controlled sensor is known, so accept only its packets, as the other
+    // vendors' receivers do. Passive reception stays open to any sender so a
+    // capture can be replayed from this host.
+    if (is_multicast || sensor_config_.setup_sensor) {
+      builder.limit_to_sender_endpoint(
+        sensor_config_.connection.sensor_ip, sensor_config_.connection.udp_source_port);
+    }
 
     udp_socket_.emplace(std::move(builder).bind());
   } catch (const std::exception &) {
