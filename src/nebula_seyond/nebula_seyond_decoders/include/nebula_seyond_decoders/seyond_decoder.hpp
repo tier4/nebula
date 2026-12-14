@@ -69,7 +69,7 @@ public:
     const std::vector<uint8_t> & packet_data,
     std::optional<uint64_t> receive_timestamp_ns = std::nullopt);
 
-  /// Whether this model's compact packets can be projected with the loaded angle table.
+  /// Whether the loaded angle table is large enough for this model's compact packets.
   bool has_compact_calibration() const;
 
 private:
@@ -84,8 +84,8 @@ private:
     uint64_t packet_index, bool is_first_sub_frame, uint64_t packet_start_timestamp_ns,
     std::optional<uint64_t> receive_timestamp_ns);
 
-  void parse_falcon_k(const SeyondFalconDataPacket * packet);
-  void parse_robin_w_e1x(const SeyondDataPacket * packet);
+  void parse_falcon_k(const SeyondFalconDataPacket * packet, const uint8_t * payload);
+  void parse_robin_w_sphere(const SeyondDataPacket * packet);
   void parse_robin_compact(const SeyondDataPacket * packet);
   void parse_hummingbird_d1(const SeyondDataPacket * packet);
 

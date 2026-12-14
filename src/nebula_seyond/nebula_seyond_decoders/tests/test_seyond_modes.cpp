@@ -15,6 +15,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace nebula::drivers
@@ -34,7 +35,7 @@ std::vector<uint8_t> wire_packet(uint8_t type, uint8_t mode, const Block & block
 {
   Header header{};
   header.common.magic_number = 0x176a;
-  header.common.major_version = 4;
+  header.common.major_version = std::is_same_v<Header, SeyondFalconDataPacket> ? 1 : 4;  // short header is protocol 1
   header.common.size = sizeof(header) + sizeof(block);
   header.common.ts_start_us = 1000000;
   header.type = type;
@@ -107,19 +108,22 @@ TEST_P(SeyondModeTest, FalconAllReturnsAndDistanceResolution)
 TEST_P(SeyondModeTest, CompactAllModelsAllReturnsAndCalibrationPolicy)
 {
   const auto mode = static_cast<uint8_t>(GetParam());
-  for (const auto model :
-       {SeyondSensorModel::ROBIN_W, SeyondSensorModel::ROBIN_E1X,
-        SeyondSensorModel::HUMMINGBIRD_D1}) {
-    SCOPED_TRACE(static_cast<int>(model));
+  struct CompactLayout
+  {
+    SeyondSensorModel model;
+    uint8_t type;
+    size_t table_size;
+  };
+  // The E1X streams Robin Elite items (12 sets); E2X items need the 24-set table.
+  for (const auto & [model, type, size] : std::vector<CompactLayout>{
+         {SeyondSensorModel::ROBIN_W, 13, 10 + 4 * 65 * 6 * 8 * 4},
+         {SeyondSensorModel::ROBIN_E1X, 16, 10 + 4 * 65 * 12 * 8 * 4},
+         {SeyondSensorModel::ROBIN_E1X, 19, 10 + 4 * 65 * 24 * 8 * 4},
+         {SeyondSensorModel::HUMMINGBIRD_D1, 22, 10 + 192 * 256 * 4}}) {
+    SCOPED_TRACE(static_cast<int>(type));
     SeyondSensorConfiguration config{};
     config.sensor_model = model;
-    const uint8_t type = model == SeyondSensorModel::ROBIN_W     ? 13
-                         : model == SeyondSensorModel::ROBIN_E1X ? 19
-                                                                 : 22;
     SeyondCalibrationData calibration;
-    const size_t size = model == SeyondSensorModel::HUMMINGBIRD_D1
-                          ? 10 + 192 * 256 * 4
-                          : 10 + 4 * 65 * (model == SeyondSensorModel::ROBIN_W ? 6 : 24) * 8 * 4;
     calibration.angle_hv_table.resize(size);
     CompactDual dual{};
     dual.points[0].radius = 400;
@@ -156,7 +160,8 @@ TEST_P(SeyondModeTest, CompactAllModelsAllReturnsAndCalibrationPolicy)
     calibration.angle_hv_table.resize(size - 1);
     SeyondDecoder missing(
       config, [](auto, auto) { FAIL() << "Incomplete calibration published"; }, calibration);
-    EXPECT_FALSE(missing.has_compact_calibration());
+    // A 12-set table still serves Elite items, so only the E2X layout lacks one.
+    EXPECT_EQ(missing.has_compact_calibration(), type == 19);
     EXPECT_EQ(missing.unpack(packet).points_unpacked, 0U);
     EXPECT_EQ(missing.telemetry().missing_calibration_packets.load(), 1U);
   }
@@ -204,7 +209,7 @@ TEST(SeyondValidation, InvalidTimestampAndHeaderLayoutsForEveryModel)
 {
   expect_malformed_headers<SeyondFalconDataPacket, SeyondBlock>(SeyondSensorModel::FALCON_K, 1);
   expect_malformed_headers<SeyondDataPacket, SeyondEnBlock>(SeyondSensorModel::ROBIN_W, 7);
-  expect_malformed_headers<SeyondDataPacket, SeyondEnBlock>(SeyondSensorModel::ROBIN_E1X, 5);
+  expect_malformed_headers<SeyondDataPacket, SeyondCoBlock>(SeyondSensorModel::ROBIN_E1X, 16);
   expect_malformed_headers<SeyondDataPacket, SeyondCoBlock>(SeyondSensorModel::HUMMINGBIRD_D1, 22);
 }
 
