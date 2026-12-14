@@ -160,7 +160,8 @@ sent. Every model's wire format carries an ROI centre, but only FalconK publishe
 how far it travels; no bound is invented for the others, which accept any finite
 angle and leave the decision to the device.
 
-Frame rate `0` leaves the device unchanged, as does ROI centre `10000`. These limits are the published ones, not
+Frame rate `0` leaves the device unchanged, as does ROI centre `10000`; the
+[configuration tool](seyond_configuration.md) omits `--frame-rate` for the same purpose. These limits are the published ones, not
 your unit's: confirm each against its firmware by readback and acceptance testing.
 
 Every model's frame rate lives in one internal-config key, following the SDK:
