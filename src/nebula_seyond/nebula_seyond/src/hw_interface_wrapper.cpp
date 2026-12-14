@@ -2,12 +2,25 @@
 
 #include "nebula_seyond/hw_interface_wrapper.hpp"
 
+#include <nebula_core_common/util/string_conversions.hpp>
+
+#include <chrono>
 #include <memory>
 #include <stdexcept>
+#include <string>
+#include <thread>
 #include <utility>
 
 namespace nebula::ros
 {
+
+namespace
+{
+/// Back-off between sensor configuration attempts.
+constexpr auto g_hw_retry_delay = std::chrono::milliseconds(8000);
+/// Configuration attempts when retry_hw is enabled.
+constexpr int g_hw_config_max_attempts = 5;
+}  // namespace
 
 SeyondHwInterfaceWrapper::SeyondHwInterfaceWrapper(
   nebula::agnocast_wrapper::Node * const parent_node,
@@ -24,9 +37,22 @@ SeyondHwInterfaceWrapper::SeyondHwInterfaceWrapper(
   hw_interface_ = std::make_shared<nebula::drivers::SeyondHwInterface>(*config_);
 
   if (config_->setup_sensor) {
-    status_ = hw_interface_->setup_sensor(*config_);
-    if (status_ != Status::OK) {
-      throw std::runtime_error("Failed to configure Seyond sensor");
+    // A sensor can take several seconds to answer after power-on; retry a
+    // bounded number of times when retry_hw is set, as the Hesai driver does.
+    const bool retry = parent_node->get_parameter("retry_hw").as_bool();
+    const int attempts = retry ? g_hw_config_max_attempts : 1;
+    for (int attempt = 1;; ++attempt) {
+      status_ = hw_interface_->setup_sensor(*config_);
+      if (status_ == Status::OK) break;
+      if (attempt >= attempts) {
+        throw std::runtime_error(
+          "Failed to configure Seyond sensor after " + std::to_string(attempt) +
+          " attempt(s): " + util::to_string(status_));
+      }
+      RCLCPP_WARN_STREAM(
+        logger_, status_ << ". Retrying sensor configuration (" << attempt << '/' << attempts
+                         << ")");
+      std::this_thread::sleep_for(g_hw_retry_delay);
     }
   }
 

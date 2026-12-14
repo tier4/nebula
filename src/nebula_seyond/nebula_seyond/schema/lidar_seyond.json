@@ -31,7 +31,8 @@
     },
     "gateway": {
       "type": "string",
-      "default": "0.0.0.0",
+      "default": "",
+      "description": "Sensor gateway to set; empty keeps the sensor's current gateway.",
       "readOnly": true
     },
     "udp_port": {
