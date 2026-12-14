@@ -28,7 +28,7 @@ Here you will find information about the background of the project, how to insta
 
 - [Design](https://tier4.github.io/nebula/design)
 - [Supported Sensors](https://tier4.github.io/nebula/supported_sensors)
-- [Seyond LiDARs](docs/seyond_lidars.md)
+- [Seyond LiDARs](https://tier4.github.io/nebula/seyond_lidars)
 - [Installation](https://tier4.github.io/nebula/installation)
 - [Launching with ROS 2](https://tier4.github.io/nebula/usage)
 - [Parameters](https://tier4.github.io/nebula/parameters)
@@ -45,7 +45,7 @@ Nebula officially supports the following ROS 2 distros:
 - [Humble](https://docs.ros.org/en/humble/Installation.html)
 - [Jazzy](https://docs.ros.org/en/jazzy/Installation.html)
 
-Other ROS 2 distros, such as [Rolling](https://docs.ros.org/en/rolling/Get-Started/Installation.html), might
+Other ROS 2 distros, such as [Rolling](https://docs.ros.org/en/rolling/Installation.html), might
 work, but are not officially supported at this time.
 
 > **Note**
@@ -103,10 +103,10 @@ ros2 launch nebula nebula_launch.py sensor_model:=Pandar40P
 
 Nebula supports [Agnocast](https://github.com/tier4/agnocast) features as follows:
 
-| Feature                                                                                                                 | Hesai | Continental |
-| ----------------------------------------------------------------------------------------------------------------------- | ----- | ----------- |
-| IPC zero-copy                                                                                                           | Yes   | No          |
-| [CallbackIsolatedAgnocastExecutor (CIE)](https://autowarefoundation.github.io/agnocast_doc/callback-isolated-executor/) | Yes   | Yes         |
+| Feature                                                                                                                                            | Hesai | Continental |
+| -------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ----------- |
+| IPC zero-copy                                                                                                                                      | Yes   | No          |
+| [CallbackIsolatedAgnocastExecutor (CIE)](https://github.com/autowarefoundation/agnocast/blob/main/docs/callback_isolated_executor_for_agnocast.md) | Yes   | Yes         |
 
 To build with support for Agnocast, execute the above `colcon build` command with the environment
 variable `ENABLE_AGNOCAST=1` set.
