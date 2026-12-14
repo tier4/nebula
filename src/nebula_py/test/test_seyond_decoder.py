@@ -59,7 +59,11 @@ COMPACT_ONLY = ("RobinE1X", "HummingbirdD1")
 
 
 def calibration_for(model, directory):
-    return {"calibration_file": synthetic_hummingbird_table(directory)} if model in COMPACT_ONLY else {}
+    return (
+        {"calibration_file": synthetic_hummingbird_table(directory)}
+        if model in COMPACT_ONLY
+        else {}
+    )
 
 
 def test_decode_error_is_vendor_neutral_and_reexported_by_hesai():
@@ -331,9 +335,7 @@ def test_point_clouds_of_another_model_are_ignored(model, other, tmp_path):
 
 
 @pytest.mark.parametrize("model,compact_type", [("RobinW", 13), ("RobinE1X", 19)])
-def test_compact_packets_without_calibration_are_counted_separately(
-    model, compact_type, tmp_path
-):
+def test_compact_packets_without_calibration_are_counted_separately(model, compact_type, tmp_path):
     # RobinE1X gets an Elite-sized table, too small for E2X compact items.
     decoder = SeyondDecoder(
         {

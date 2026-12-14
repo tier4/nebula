@@ -28,8 +28,8 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
-#include <vector>
 #include <type_traits>
+#include <vector>
 
 namespace py = pybind11;
 namespace
