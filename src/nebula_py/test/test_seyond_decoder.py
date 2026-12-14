@@ -53,6 +53,15 @@ def synthetic_hummingbird_table(directory):
     return str(table)
 
 
+# Models that stream only compact packets need an angle table. A zeroed table of the
+# Hummingbird size also covers the smaller Robin Elite table of the Robin E1X.
+COMPACT_ONLY = ("RobinE1X", "HummingbirdD1")
+
+
+def calibration_for(model, directory):
+    return {"calibration_file": synthetic_hummingbird_table(directory)} if model in COMPACT_ONLY else {}
+
+
 def test_decode_error_is_vendor_neutral_and_reexported_by_hesai():
     from nebula_py import hesai
     from nebula_py import outputs
@@ -133,8 +142,7 @@ def case(request, tmp_path):
         "return_mode": "Single",
         "use_sensor_time": True,
     }
-    if model == "HummingbirdD1":
-        parameters["calibration_file"] = synthetic_hummingbird_table(tmp_path)
+    parameters.update(calibration_for(model, tmp_path))
 
     def create():
         return SeyondDecoder(parameters)
@@ -308,16 +316,33 @@ def test_intact_packets_without_point_cloud_data_are_ignored(case):
 @pytest.mark.parametrize(
     "model,other", [("RobinW", "RobinE1X"), ("RobinE1X", "RobinW"), ("RobinW", "HummingbirdD1")]
 )
-def test_point_clouds_of_another_model_are_ignored(model, other):
-    decoder = SeyondDecoder({"sensor_model": model, "frame_id": "lidar", "return_mode": "Single"})
+def test_point_clouds_of_another_model_are_ignored(model, other, tmp_path):
+    decoder = SeyondDecoder(
+        {
+            "sensor_model": model,
+            "frame_id": "lidar",
+            "return_mode": "Single",
+            **calibration_for(model, tmp_path),
+        }
+    )
     result = decoder.decode(stamped(_fixtures.packets(other)))
     assert result.errors == {DecodeError.PACKET_IGNORED: 3}
     assert not result.results
 
 
 @pytest.mark.parametrize("model,compact_type", [("RobinW", 13), ("RobinE1X", 19)])
-def test_compact_packets_without_calibration_are_counted_separately(model, compact_type):
-    decoder = SeyondDecoder({"sensor_model": model, "frame_id": "lidar", "return_mode": "Single"})
+def test_compact_packets_without_calibration_are_counted_separately(
+    model, compact_type, tmp_path
+):
+    # RobinE1X gets an Elite-sized table, too small for E2X compact items.
+    decoder = SeyondDecoder(
+        {
+            "sensor_model": model,
+            "frame_id": "lidar",
+            "return_mode": "Single",
+            **calibration_for(model, tmp_path),
+        }
+    )
     result = decoder.decode(stamped(_fixtures.compact_packets(compact_type)))
     assert result.errors == {DecodeError.DRIVER_NOT_OK: 3}
     assert not result.results
@@ -337,7 +362,7 @@ def test_error_kinds_are_counted_per_batch(case):
 def test_shipped_parameter_files(model, tmp_path):
     path = SEYOND_SHARE / "config" / f"{model}.param.yaml"
     overrides = {}
-    if model == "HummingbirdD1":
+    if model in COMPACT_ONLY:
         # The shipped file names no calibration, which compact-only models require.
         with pytest.raises(ValueError, match="calibration file"):
             SeyondDecoder(load_parameters(path))

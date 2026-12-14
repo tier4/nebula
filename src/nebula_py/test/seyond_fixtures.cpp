@@ -29,6 +29,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <type_traits>
 
 namespace py = pybind11;
 namespace
@@ -48,7 +49,8 @@ py::list seyond_packets(uint8_t type, double timestamp_us = 1000000)
   for (uint64_t i = 0; i < 3; ++i) {
     Packet packet{};
     packet.common.magic_number = 0x176a;
-    packet.common.major_version = 4;
+    // The short header is protocol 1; later protocols use the full header.
+    packet.common.major_version = std::is_same_v<Packet, SeyondFalconDataPacket> ? 1 : 4;
     packet.common.size = sizeof(Packet) + sizeof(Block);
     packet.common.ts_start_us = timestamp_us + i * 100000;
     packet.idx = i;
@@ -112,7 +114,8 @@ PYBIND11_MODULE(_seyond_fixtures, module)
         return seyond_packets<SeyondDataPacket, SeyondEnBlock>(type.value_or(7));
       }
       if (model == "RobinE1X") {
-        return seyond_packets<SeyondDataPacket, SeyondEnBlock>(type.value_or(5));
+        // The Robin E1X streams Robin Elite compact items.
+        return seyond_packets<SeyondDataPacket, SeyondCoBlock>(type.value_or(16));
       }
       if (model == "HummingbirdD1") {
         return seyond_packets<SeyondDataPacket, SeyondCoBlock>(type.value_or(22));
