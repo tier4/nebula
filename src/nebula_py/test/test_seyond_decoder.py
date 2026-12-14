@@ -11,6 +11,7 @@ import struct
 import subprocess
 import sys
 
+from ament_index_python.packages import get_package_share_directory
 from nebula_msgs.msg import NebulaPacket
 from nebula_msgs.msg import NebulaPackets
 import numpy as np
@@ -24,6 +25,7 @@ from sensor_msgs.msg import PointField
 from nebula_py import DecodeError
 from nebula_py import DecodeResult
 from nebula_py import SeyondDecoder
+from nebula_py import load_parameters
 
 _fixtures_path = next(Path(os.environ["NEBULA_PY_TEST_BINDIR"]).glob("_seyond_fixtures*.so"))
 _spec = importlib.util.spec_from_file_location("_seyond_fixtures", _fixtures_path)
@@ -31,6 +33,13 @@ _fixtures = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_fixtures)
 
 MODELS = ["FalconK", "RobinW", "RobinE1X", "HummingbirdD1"]
+SEYOND_SHARE = Path(get_package_share_directory("nebula_seyond"))
+
+
+def synthetic_hummingbird_table(directory):
+    table = directory / "synthetic_angle_table.bin"
+    table.write_bytes(bytes(10 + 192 * 256 * 4))
+    return str(table)
 
 
 def test_decode_error_is_vendor_neutral_and_reexported_by_hesai():
@@ -114,9 +123,7 @@ def case(request, tmp_path):
         "use_sensor_time": True,
     }
     if model == "HummingbirdD1":
-        table = tmp_path / "synthetic_angle_table.bin"
-        table.write_bytes(bytes(10 + 192 * 256 * 4))
-        parameters["calibration_file"] = str(table)
+        parameters["calibration_file"] = synthetic_hummingbird_table(tmp_path)
 
     def create():
         return SeyondDecoder(parameters)
@@ -313,6 +320,25 @@ def test_error_kinds_are_counted_per_batch(case):
     batch = stamped([bytes(corrupt), b"short", *_fixtures.packets(model, 255)[:2]])
     result = decoder.decode(batch)
     assert result.errors == {DecodeError.PACKET_PARSE_FAILED: 2, DecodeError.PACKET_IGNORED: 2}
+
+
+@pytest.mark.parametrize("model", MODELS)
+def test_shipped_parameter_files(model, tmp_path):
+    path = SEYOND_SHARE / "config" / f"{model}.param.yaml"
+    overrides = {}
+    if model == "HummingbirdD1":
+        # The shipped file names no calibration, which compact-only models require.
+        with pytest.raises(ValueError, match="calibration file"):
+            SeyondDecoder(load_parameters(path))
+        overrides["calibration_file"] = synthetic_hummingbird_table(tmp_path)
+    parameters = load_parameters(path, overrides)
+    assert parameters["sensor_model"] == model
+    result = SeyondDecoder(parameters).decode(stamped(_fixtures.packets(model)))
+    assert len(result) == 3
+    assert not result.errors
+    for scan in result:
+        assert scan.pointcloud.header.frame_id == parameters["frame_id"]
+        assert scan.pointcloud.width * scan.pointcloud.height > 0
 
 
 def test_configuration_errors_and_calibration_policy(case):
