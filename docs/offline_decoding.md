@@ -1,4 +1,7 @@
-# Offline Decoding
+# Seyond Offline Decoding
+
+This page covers decoding Seyond packets without a ROS 2 node. The Python interface for
+Hesai sensors, `nebula_py.HesaiDecoder`, is documented in `src/nebula_py/README.md`.
 
 ## Native Contracts
 
