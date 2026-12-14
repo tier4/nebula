@@ -11,8 +11,8 @@ from rclpy.serialization import deserialize_message
 from rclpy.serialization import serialize_message
 from sensor_msgs.msg import PointCloud2
 
-from .hesai import DecodeError
 from . import _seyond_pybind as _ext
+from .outputs import DecodeError
 from .outputs import DecodeResult
 from .outputs import Decoded
 

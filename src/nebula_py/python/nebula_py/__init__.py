@@ -15,8 +15,8 @@
 """Decode recorded sensor data with Nebula, without a ROS 2 node."""
 
 from .config import load_parameters
-from .hesai import DecodeError
 from .hesai import HesaiDecoder
+from .outputs import DecodeError
 from .outputs import DecodeResult
 from .outputs import Decoded
 from .seyond import SeyondDecoder
