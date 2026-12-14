@@ -46,7 +46,8 @@ std::vector<uint8_t> wire_packet(uint8_t type, uint8_t mode, const Block & block
 {
   Header header{};
   header.common.magic_number = 0x176a;
-  header.common.major_version = std::is_same_v<Header, SeyondFalconDataPacket> ? 1 : 4;  // short header is protocol 1
+  header.common.major_version =
+    std::is_same_v<Header, SeyondFalconDataPacket> ? 1 : 4;  // short header is protocol 1
   header.common.size = sizeof(header) + sizeof(block);
   header.common.ts_start_us = 1000000;
   header.type = type;
