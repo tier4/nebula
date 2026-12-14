@@ -12,8 +12,8 @@ updates, while connection and calibration settings require a restart.
 is validated before device commands or decoder changes. For example:
 
 ```bash
-ros2 param set /seyond_ros_wrapper frame_id lidar_front
-ros2 param set /seyond_ros_wrapper frame_rate 10.0
+ros2 param set /seyond_ros_wrapper_node frame_id lidar_front
+ros2 param set /seyond_ros_wrapper_node frame_rate 10.0
 ```
 
 Active mode applies changed measurement settings without restarting UDP, rewriting
@@ -44,7 +44,7 @@ The private `~/recover` service (`std_srvs/srv/Trigger`) recovers live reception
 without replacing the ROS node or process:
 
 ```bash
-ros2 service call /seyond_ros_wrapper/recover std_srvs/srv/Trigger '{}'
+ros2 service call /seyond_ros_wrapper_node/recover std_srvs/srv/Trigger '{}'
 ```
 
 Recovery serializes with parameter changes, stops and joins the old receiver,
@@ -94,22 +94,41 @@ opens a passive UDP receiver: no HTTP queries, TCP start commands, calibration
 downloads, or control-plane monitoring occur. This supports already configured
 sensors and UDP replay without control-port access.
 
-Enhanced packets carry beam angles. Compact Robin and Hummingbird packets require
-the matching model's angle table. In active mode, the driver retrieves the table
+Packet layouts follow the vendor SDK's point conversion, and the decoder is checked
+against it point by point (see Validation):
+
+| Model         | Packet layouts                                              |
+| ------------- | ----------------------------------------------------------- |
+| FalconK       | Sphere blocks, with the protocol 1 or later data header     |
+| RobinW        | Sphere blocks, or compact blocks with the 6-set angle table |
+| RobinE1X      | Robin Elite compact blocks with the 12-set angle table      |
+| HummingbirdD1 | Compact blocks with the 192 x 256 angle table               |
+
+Sphere blocks carry each beam's angles and never use the angle table. Robin E1X
+firmware that streams E2X compact blocks needs the matching 24-set table; the
+vendor conversion defines no Robin E1X sphere layout, so such packets are counted
+as unsupported. Compact packets require the matching model's angle table. In active mode, the driver retrieves the table
 and calibration metadata, with a configured local `calibration_file` as fallback.
 In passive or topic-replay mode, supply that file explicitly. Insufficient
 calibration rejects packets and increments diagnostics; a successful connection
 does not establish calibration readiness.
 
-With `setup_sensor:=true`, the driver applies network, return, reflectance,
-frame-rate, ROI, and time-source settings through the device control interface.
+With `setup_sensor:=true`, the driver reads the sensor's network, return,
+reflectance, frame-rate, ROI, and time-source settings and writes only those that
+differ. The network block is never written blind: if `get_network` cannot be read,
+it is left alone, and an empty `gateway` (the default) keeps the sensor's own.
+`retry_hw` (default `true`) retries configuration up to five times, eight seconds
+apart, before node construction fails, as the Hesai driver does.
 `host_ip` selects the local bind address. Set `multicast_ip` explicitly for passive
 multicast reception. In active mode, an unavailable or malformed destination query
 falls back to the configured endpoint and is reported in diagnostics. Receiver
 startup failure aborts node construction. Hummingbird startup does not issue the
 direct start command used by the other models.
 
-Multicast packets must come from `sensor_ip`. `udp_source_port` defaults to `0`
+When the driver controls the sensor, and for multicast, packets must come from
+`sensor_ip`; passive unicast reception accepts any sender so captures can be
+replayed. If the sensor reports a unicast destination other than `host_ip`,
+diagnostics say so, because setup does not move the sensor's destination. `udp_source_port` defaults to `0`
 (any sender port); a nonzero value also filters by sender port. Control attributes
 encode query metacharacters while preserving the sensor protocol's comma-separated
 values. Calibration downloads have a ten-second overall deadline.
@@ -140,8 +159,7 @@ sent. Every model's wire format carries an ROI centre, but only FalconK publishe
 how far it travels; no bound is invented for the others, which accept any finite
 angle and leave the decision to the device.
 
-Frame rate `0` leaves the device unchanged, as does ROI centre `10000`; the CLI
-omits `--frame-rate` for the same purpose. These limits are the published ones, not
+Frame rate `0` leaves the device unchanged, as does ROI centre `10000`. These limits are the published ones, not
 your unit's: confirm each against its firmware by readback and acceptance testing.
 
 Every model's frame rate lives in one internal-config key, following the SDK:
@@ -157,10 +175,15 @@ PCAP files containing IPv4/UDP, including Ethernet/VLAN or Linux cooked captures
 It reassembles IP fragments and sends complete Seyond payloads to a passive
 receiver. It does not publish ROS packet messages or configure a sensor.
 
+The launch file takes every setting except `launch_hw` from its parameter file, so
+copy the model's file and edit it for replay (`host_ip: 127.0.0.1`, `udp_port: 8010`,
+`setup_sensor: false`, and `calibration_file` for compact packets):
+
 ```bash
+cp "$(ros2 pkg prefix nebula_seyond)/share/nebula_seyond/config/RobinW.param.yaml" replay.param.yaml
+# Edit replay.param.yaml as above, then:
 ros2 launch nebula_seyond seyond_launch_all_hw.xml sensor_model:=RobinW \
-  host_ip:=127.0.0.1 udp_port:=8010 setup_sensor:=false \
-  calibration_file:=/data/robinw-calibration.bin
+  config_file:=$PWD/replay.param.yaml
 # In another terminal with the same installation sourced:
 ros2 run nebula_seyond replay_seyond_pcap /data/robinw.pcap --ip 127.0.0.1 --port 8010
 ```
@@ -214,10 +237,13 @@ clear when valid traffic resumes, while cumulative counters retain the history.
 
 ## Validation
 
-For node-free C++ and Python use of the same decoder, see
-[Offline decoding](offline_decoding.md).
+`test_seyond_sdk_reference` replays synthetic packets for every model, layout and
+return mode whose points were computed by the vendor SDK's own conversion, over
+angle tables that vary in every index, and requires each decoded point to match
+within a millimetre on the same line. The SDK is not needed to run it; see
+`nebula_seyond_decoders/tests/sdk_reference/README.md` to regenerate the reference.
 
-Mandatory synthetic tests cover protocol layouts/checksums, SDK geometry, returns,
+Mandatory synthetic tests also cover protocol layouts/checksums, SDK geometry, returns,
 multi-packet frame assembly, bounded-memory recovery, malformed data, calibration,
 timestamps, passive UDP, sensor control, namespace behavior, and packet-to-cloud
 integration. Schemas are checked against all four shipped parameter files and
