@@ -202,7 +202,8 @@ TEST(SeyondTransport, SetupSendsOnlyTheModesEachModelPublishes)
   SensorServer http(true, [](const auto &) { return "OK"; });
   // The sensor reports a different netmask and gateway, so setup must write them.
   SensorServer tcp(false, [](const std::string & command) -> std::string {
-    if (command == "get_network") return "IP = 127.0.0.1\nmask = 255.255.255.0\ngateway = 10.0.0.1\n\n";
+    if (command == "get_network")
+      return "IP = 127.0.0.1\nmask = 255.255.255.0\ngateway = 10.0.0.1\n\n";
     return "OK\n\n";
   });
 
@@ -312,10 +313,12 @@ TEST(SeyondSensorState, ComparesOnlyTheFieldsBeingWritten)
   EXPECT_FALSE(detail::setting_matches("3", "2"));
   EXPECT_FALSE(detail::setting_matches("OK", "1"));
   EXPECT_EQ(
-    detail::parse_i_config_value("[time]\ntime_stamping = 1\n[motor]\nx = 2\n", "time", "time_stamping"),
+    detail::parse_i_config_value(
+      "[time]\ntime_stamping = 1\n[motor]\nx = 2\n", "time", "time_stamping"),
     "1");
   EXPECT_EQ(
-    detail::parse_i_config_value(R"({"response":{"galvo_framerate":10}})", "motor", "galvo_framerate"),
+    detail::parse_i_config_value(
+      R"({"response":{"galvo_framerate":10}})", "motor", "galvo_framerate"),
     "10");
   EXPECT_FALSE(detail::parse_i_config_value("OK", "time", "time_stamping"));
 }
@@ -339,7 +342,8 @@ TEST(SeyondTransport, SetupLeavesSettingsThatAlreadyMatchAlone)
     return "OK";
   });
   SensorServer tcp(false, [](const std::string & command) -> std::string {
-    if (command == "get_network") return "IP = 127.0.0.1\nmask = 255.0.0.0\ngateway = 127.0.0.1\n\n";
+    if (command == "get_network")
+      return "IP = 127.0.0.1\nmask = 255.0.0.0\ngateway = 127.0.0.1\n\n";
     if (command == "get_i_config time time_stamping") return "[time]\ntime_stamping = 1\n\n";
     if (command == "get_i_config motor galvo_framerate") {
       return R"({"response":{"galvo_framerate":10}})"
@@ -381,7 +385,8 @@ TEST(SeyondTransport, SetupNeverWritesTheNetworkBlindOrClearsAGateway)
     network_writes("IP = 127.0.0.1\nmask = 255.255.255.0\ngateway = 10.1.2.3\n\n", ""),
     (std::vector<std::string>{"set_network 127 0 0 1 255 0 0 0 10 1 2 3"}));
   // Already right, including a kept gateway: nothing to write.
-  EXPECT_TRUE(network_writes("IP = 127.0.0.1\nmask = 255.0.0.0\ngateway = 10.1.2.3\n\n", "").empty());
+  EXPECT_TRUE(
+    network_writes("IP = 127.0.0.1\nmask = 255.0.0.0\ngateway = 10.1.2.3\n\n", "").empty());
 }
 
 TEST(SeyondTransport, AFalconRoiBeyondItsPublishedTravelNeverReachesTheSensor)

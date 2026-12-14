@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifndef NEBULA_SEYOND_HW_INTERFACES__SENSOR_STATE_HPP_
-#define NEBULA_SEYOND_HW_INTERFACES__SENSOR_STATE_HPP_
+#ifndef SENSOR_STATE_HPP_
+#define SENSOR_STATE_HPP_
 
 // Parsers for the sensor's own report of its settings, so setup can leave
 // settings that already match alone. Each returns nothing when a reply is not
@@ -160,4 +160,4 @@ inline bool setting_matches(const std::string & reported, const std::string & de
 
 }  // namespace nebula::drivers::detail
 
-#endif  // NEBULA_SEYOND_HW_INTERFACES__SENSOR_STATE_HPP_
+#endif  // SENSOR_STATE_HPP_

@@ -11,8 +11,8 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-#ifndef NEBULA_SEYOND_HW_INTERFACES__RECEIVER_LIFECYCLE_HPP_
-#define NEBULA_SEYOND_HW_INTERFACES__RECEIVER_LIFECYCLE_HPP_
+#ifndef RECEIVER_LIFECYCLE_HPP_
+#define RECEIVER_LIFECYCLE_HPP_
 
 #include <optional>
 
@@ -28,4 +28,4 @@ void stop_receiver(std::optional<Socket> & socket)
 }
 }  // namespace nebula::drivers::detail
 
-#endif  // NEBULA_SEYOND_HW_INTERFACES__RECEIVER_LIFECYCLE_HPP_
+#endif  // RECEIVER_LIFECYCLE_HPP_
