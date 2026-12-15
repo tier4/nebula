@@ -754,6 +754,74 @@ TEST(SeyondTransport, PassiveUdpNeverContactsHttpOrTcpForAnyModel)
   expect_udp_lifecycle(true);
 }
 
+TEST(SeyondTransport, PassiveUnicastFiltersSourcePortWithoutRestrictingSenderIp)
+{
+  for (auto model :
+       {SeyondSensorModel::FALCON_K, SeyondSensorModel::ROBIN_W, SeyondSensorModel::ROBIN_E1X,
+        SeyondSensorModel::HUMMINGBIRD_D1}) {
+    SCOPED_TRACE(static_cast<int>(model));
+    connections::SockFd sender{socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0)};
+    connections::SockFd wrong_sender{socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0)};
+    connections::SockFd reservation{socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0)};
+    ASSERT_GE(sender.get(), 0);
+    ASSERT_GE(wrong_sender.get(), 0);
+    ASSERT_GE(reservation.get(), 0);
+    ASSERT_TRUE(reservation.setsockopt(SOL_SOCKET, SO_REUSEADDR, 1).has_value());
+    sockaddr_in source{};
+    source.sin_family = AF_INET;
+    ASSERT_EQ(inet_pton(AF_INET, "127.0.0.2", &source.sin_addr), 1);
+    ASSERT_EQ(bind(sender.get(), reinterpret_cast<sockaddr *>(&source), sizeof(source)), 0);
+    ASSERT_EQ(bind(wrong_sender.get(), reinterpret_cast<sockaddr *>(&source), sizeof(source)), 0);
+    socklen_t size = sizeof(source);
+    ASSERT_EQ(getsockname(sender.get(), reinterpret_cast<sockaddr *>(&source), &size), 0);
+    sockaddr_in destination{};
+    destination.sin_family = AF_INET;
+    destination.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    ASSERT_EQ(
+      bind(reservation.get(), reinterpret_cast<sockaddr *>(&destination), sizeof(destination)), 0);
+    ASSERT_EQ(getsockname(reservation.get(), reinterpret_cast<sockaddr *>(&destination), &size), 0);
+
+    auto config = configuration();
+    config.sensor_model = model;
+    config.setup_sensor = false;
+    config.connection.udp_port = ntohs(destination.sin_port);
+    config.connection.udp_source_port = ntohs(source.sin_port);
+    std::mutex mutex;
+    std::condition_variable ready;
+    std::vector<uint8_t> received;
+    SeyondHwInterface hw(config, {0, 0});
+    ASSERT_EQ(
+      hw.register_scan_callback([&](auto & data, const auto &) {
+        std::lock_guard lock(mutex);
+        received = data;
+        ready.notify_one();
+      }),
+      Status::OK);
+    ASSERT_EQ(hw.sensor_interface_start(), Status::OK);
+    ASSERT_EQ(
+      sendto(
+        wrong_sender.get(), "bad", 3, 0, reinterpret_cast<sockaddr *>(&destination),
+        sizeof(destination)),
+      3);
+    {
+      std::unique_lock lock(mutex);
+      EXPECT_FALSE(
+        ready.wait_for(lock, std::chrono::milliseconds(100), [&] { return !received.empty(); }));
+    }
+    ASSERT_EQ(
+      sendto(
+        sender.get(), "good", 4, 0, reinterpret_cast<sockaddr *>(&destination),
+        sizeof(destination)),
+      4);
+    {
+      std::unique_lock lock(mutex);
+      ASSERT_TRUE(ready.wait_for(lock, std::chrono::seconds(2), [&] { return !received.empty(); }));
+      EXPECT_EQ(std::string(received.begin(), received.end()), "good");
+    }
+    EXPECT_EQ(hw.sensor_interface_stop(), Status::OK);
+  }
+}
+
 TEST(SeyondTransport, UnavailableDestinationQueryFallsBackWithDiagnosticState)
 {
   auto config = configuration();
