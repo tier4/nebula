@@ -235,6 +235,12 @@ point/range-filter parameter API; sensor ROI controls do not replace that API.
 Malformed-only diagnostic intervals report an error; mixed valid/rejected or
 unsupported traffic reports a warning. These interval-based rejection warnings
 clear when valid traffic resumes, while cumulative counters retain the history.
+Valid vendor message/log packets are counted separately as `ignored_packets`.
+They do not trigger rejection warnings, advance point-frame state, or keep point
+reception healthy when no point packets arrive. The point decoder does not
+interpret message payloads or log severity; this counter is not a device-fault
+or functional-safety monitor. Python continues to report these packets as
+`PACKET_IGNORED`.
 
 ## Validation
 
