@@ -30,21 +30,21 @@ target_link_libraries(
          nebula_continental_decoders::nebula_continental_decoders
          nebula_continental_hw_interfaces::nebula_continental_hw_interfaces
          nebula_core_ros::nebula_core_ros)
-ament_target_dependencies(
+target_link_libraries(
   continental_ars548_ros_wrapper
   PUBLIC
-  autoware_sensing_msgs
-  continental_msgs
-  continental_srvs
-  diagnostic_msgs
-  geometry_msgs
-  nebula_msgs
-  radar_msgs
-  sensor_msgs
-  visualization_msgs
-  sync_tooling_msgs
-  rclcpp_components
-  tf2_ros)
+  autoware_sensing_msgs::autoware_sensing_msgs
+  continental_msgs::continental_msgs
+  continental_srvs::continental_srvs
+  diagnostic_msgs::diagnostic_msgs
+  geometry_msgs::geometry_msgs
+  nebula_msgs::nebula_msgs
+  radar_msgs::radar_msgs
+  sensor_msgs::sensor_msgs
+  visualization_msgs::visualization_msgs
+  sync_tooling_msgs::sync_tooling_msgs
+  rclcpp_components::component
+  tf2_ros::tf2_ros)
 
 nebula_agnocast_wrapper_register_node(
   continental_ars548_ros_wrapper PLUGIN "ContinentalARS548RosWrapper"
@@ -69,20 +69,20 @@ target_link_libraries(
          nebula_continental_hw_interfaces::nebula_continental_hw_interfaces
          nebula_core_ros::nebula_core_ros)
 
-ament_target_dependencies(
+target_link_libraries(
   continental_srr520_ros_wrapper
   PUBLIC
-  continental_msgs
-  continental_srvs
-  diagnostic_msgs
-  geometry_msgs
-  nebula_msgs
-  radar_msgs
-  sensor_msgs
-  visualization_msgs
-  rclcpp_components
-  message_filters
-  tf2_ros)
+  continental_msgs::continental_msgs
+  continental_srvs::continental_srvs
+  diagnostic_msgs::diagnostic_msgs
+  geometry_msgs::geometry_msgs
+  nebula_msgs::nebula_msgs
+  radar_msgs::radar_msgs
+  sensor_msgs::sensor_msgs
+  visualization_msgs::visualization_msgs
+  rclcpp_components::component
+  message_filters::message_filters
+  tf2_ros::tf2_ros)
 
 nebula_agnocast_wrapper_register_node(
   continental_srr520_ros_wrapper PLUGIN "ContinentalSRR520RosWrapper"

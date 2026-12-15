@@ -12,14 +12,13 @@ target_include_directories(
   PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
          $<INSTALL_INTERFACE:include>)
 
-ament_target_dependencies(
+target_link_libraries(
   nebula_robosense_hw_interfaces
   PUBLIC
-
-  robosense_msgs
-  nebula_core_common
-  nebula_robosense_common
-  nebula_core_hw_interfaces)
+  robosense_msgs::robosense_msgs
+  nebula_core_common::nebula_core_common
+  nebula_robosense_common::nebula_robosense_common
+  nebula_core_hw_interfaces::nebula_core_hw_interfaces)
 
 install(TARGETS nebula_robosense_hw_interfaces
         EXPORT export_nebula_robosense_hw_interfaces)
@@ -55,10 +54,9 @@ if(BUILD_TESTING)
     test_robosense_hw_interface
     nebula_robosense_hw_interfaces
   )
-  ament_target_dependencies(
+  target_link_libraries(
     test_robosense_hw_interface
-    nebula_core_common
-    nebula_robosense_common
-    nebula_core_hw_interfaces
-  )
+    nebula_core_common::nebula_core_common
+    nebula_robosense_common::nebula_robosense_common
+    nebula_core_hw_interfaces::nebula_core_hw_interfaces)
 endif()
