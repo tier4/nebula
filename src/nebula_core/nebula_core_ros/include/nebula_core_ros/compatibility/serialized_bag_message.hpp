@@ -17,6 +17,8 @@
 #include <rosbag2_storage/serialized_bag_message.hpp>
 
 #include <cstdint>
+#include <type_traits>
+#include <utility>
 
 namespace nebula::ros
 {
@@ -24,27 +26,33 @@ namespace nebula::ros
 namespace detail
 {
 
-// The receive timestamp is `recv_timestamp` from Iron on and `time_stamp` before that. Overload
-// resolution prefers the `int` overload, which only exists if the newer field does.
-template <typename MessageT>
-auto get_timestamp_ns(const MessageT & bag_message, int /* preferred */)
-  -> decltype(bag_message.recv_timestamp)
+template <typename MessageT, typename = void>
+struct HasRecvTimestamp : std::false_type
 {
-  return bag_message.recv_timestamp;
-}
+};
 
 template <typename MessageT>
-auto get_timestamp_ns(const MessageT & bag_message, long /* fallback */)  // NOLINT(runtime/int)
-  -> decltype(bag_message.time_stamp)
+struct HasRecvTimestamp<MessageT, std::void_t<decltype(std::declval<MessageT>().recv_timestamp)>>
+: std::true_type
 {
-  return bag_message.time_stamp;
+};
+
+// The receive timestamp is `recv_timestamp` from Iron on and `time_stamp` before that.
+template <typename MessageT>
+uint64_t get_timestamp_ns(const MessageT & bag_message)
+{
+  if constexpr (HasRecvTimestamp<MessageT>::value) {
+    return bag_message.recv_timestamp;
+  } else {
+    return bag_message.time_stamp;
+  }
 }
 
 }  // namespace detail
 
 inline uint64_t get_timestamp_ns(const rosbag2_storage::SerializedBagMessage & bag_message)
 {
-  return detail::get_timestamp_ns(bag_message, 0);
+  return detail::get_timestamp_ns(bag_message);
 }
 
 }  // namespace nebula::ros
