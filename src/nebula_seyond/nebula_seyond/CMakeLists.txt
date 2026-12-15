@@ -36,17 +36,13 @@ target_link_libraries(
          nebula_core_ros::nebula_core_ros
          nebula_seyond_common::nebula_seyond_common
          nebula_seyond_hw_interfaces::nebula_seyond_hw_interfaces
-         nebula_seyond_decoders::nebula_seyond_decoders)
-
-ament_target_dependencies(
-  seyond_ros_wrapper
-  PUBLIC
-  diagnostic_updater
-  nebula_msgs
-  rclcpp
-  rclcpp_components
-  sensor_msgs
-  std_srvs)
+         nebula_seyond_decoders::nebula_seyond_decoders
+         diagnostic_updater::diagnostic_updater
+         ${nebula_msgs_TARGETS}
+         rclcpp::rclcpp
+         rclcpp_components::component
+         ${sensor_msgs_TARGETS}
+         ${std_srvs_TARGETS})
 
 nebula_agnocast_wrapper_register_node(
   seyond_ros_wrapper
