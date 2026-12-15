@@ -149,6 +149,25 @@ TEST_P(SeyondFrameAssembly, EarlierPacketMovesTheOriginWithoutShiftingBufferedPo
   EXPECT_EQ((*clouds_[0])[2].time_stamp, 2030000U);
 }
 
+TEST_P(SeyondFrameAssembly, MessagesDoNotFlushOrRebaseTheCurrentFrame)
+{
+  EXPECT_FALSE(feed(41, 1, true, false, 1000000000).scan_complete);
+  for (uint8_t type : {2, 3}) {
+    const auto message =
+      packet<SeyondDataPacket, SeyondEnBlock>(type, 999, 400, true, true, 2000000000);
+    EXPECT_FALSE(decoder_->unpack(message, 7000000000).scan_complete);
+    EXPECT_TRUE(clouds_.empty());
+  }
+  EXPECT_TRUE(feed(41, 2, false, true, 1001000000).scan_complete);
+  ASSERT_EQ(clouds_.size(), 1U);
+  ASSERT_EQ(clouds_[0]->size(), 2U);
+  EXPECT_EQ(stamps_[0], expected_origin(1000000000));
+  EXPECT_EQ((*clouds_[0])[0].time_stamp, 30000U);
+  EXPECT_EQ((*clouds_[0])[1].time_stamp, 1030000U);
+  EXPECT_EQ(decoder_->telemetry().ignored_packets.load(), 2U);
+  EXPECT_EQ(decoder_->telemetry().sequence_gaps.load(), 0U);
+}
+
 TEST_P(SeyondFrameAssembly, FrameIndexChangeFlushesPreviousAndKeepsNewPacket)
 {
   // Join mid-frame, then lose its last packet. A new index flushes that frame once.
