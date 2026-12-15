@@ -306,6 +306,7 @@ void SeyondRosWrapper::diagnose_packets(diagnostic_updater::DiagnosticStatusWrap
   diagnostics.add("packet_rate_hz", elapsed > 0 ? delta / elapsed : 0.0);
   diagnostics.add("invalid_packets", telemetry.invalid_packets.load());
   diagnostics.add("unsupported_packets", telemetry.unsupported_packets.load());
+  diagnostics.add("ignored_packets", telemetry.ignored_packets.load());
   diagnostics.add("sequence_gap_estimate", telemetry.sequence_gaps.load());
   diagnostics.add("missing_calibration_packets", telemetry.missing_calibration_packets.load());
   const auto sync_type = telemetry.timestamp_sync_type.load();
