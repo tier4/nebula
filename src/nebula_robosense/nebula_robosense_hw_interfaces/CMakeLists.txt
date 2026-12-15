@@ -15,7 +15,7 @@ target_include_directories(
 target_link_libraries(
   nebula_robosense_hw_interfaces
   PUBLIC
-  robosense_msgs::robosense_msgs
+  ${robosense_msgs_TARGETS}
   nebula_core_common::nebula_core_common
   nebula_robosense_common::nebula_robosense_common
   nebula_core_hw_interfaces::nebula_core_hw_interfaces)

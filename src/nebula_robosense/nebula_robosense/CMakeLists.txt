@@ -28,11 +28,11 @@ target_link_libraries(
 target_link_libraries(
   robosense_ros_wrapper
   PUBLIC
-  diagnostic_msgs::diagnostic_msgs
-  robosense_msgs::robosense_msgs
-  nebula_msgs::nebula_msgs
+  ${diagnostic_msgs_TARGETS}
+  ${robosense_msgs_TARGETS}
+  ${nebula_msgs_TARGETS}
   rclcpp_components::component
-  sensor_msgs::sensor_msgs)
+  ${sensor_msgs_TARGETS})
 
 rclcpp_components_register_node(
   robosense_ros_wrapper PLUGIN "RobosenseRosWrapper" EXECUTABLE
