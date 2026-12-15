@@ -73,6 +73,10 @@ class SensorUnreachableError(OSError):
     """No connection to the sensor was established, so no command reached it."""
 
 
+class SensorCommandRejectedError(OSError):
+    """The sensor explicitly rejected the command; a fallback may be attempted."""
+
+
 def remaining_time(deadline: float) -> float:
     remaining = deadline - time.monotonic()
     if remaining <= 0:
@@ -149,7 +153,10 @@ def urlopen(url: str, timeout: float):
         response = connection.getresponse()
         if not 200 <= response.status < 300:
             response.close()
-            raise OSError(f"Sensor HTTP status {response.status}")
+            failure = (
+                SensorCommandRejectedError if response.status in (400, 404, 405, 501) else OSError
+            )
+            raise failure(f"Sensor HTTP status {response.status}")
         sock.reader.limit = MAX_HTTP_BYTES + 16384
         # HTTPConnection.close() also closes a retained keep-alive response.
         # Transfer the socket to its reader instead; response.close() releases it.
@@ -476,7 +483,11 @@ def raw_command(sensor_ip: str, cmd: str) -> str:
             if port in [80, 8010] and not cmd.startswith("set_network"):
                 try:
                     response = http_get(
-                        sensor_ip, f"/command/?{quote(cmd, safe='')}", port=port, as_bytes=False
+                        sensor_ip,
+                        f"/command/?{quote(cmd, safe='')}",
+                        port=port,
+                        as_bytes=False,
+                        retry_safe=retry_safe,
                     )
                     if response or not retry_safe:
                         return response
@@ -529,7 +540,12 @@ def raw_command(sensor_ip: str, cmd: str) -> str:
 
 
 def http_get(
-    sensor_ip: str, path_and_query: str, port: int | None = None, as_bytes: bool = False
+    sensor_ip: str,
+    path_and_query: str,
+    port: int | None = None,
+    as_bytes: bool = False,
+    *,
+    retry_safe: bool = True,
 ) -> str | bytes:
     if port:
         ports_to_try = [port]
@@ -540,6 +556,7 @@ def http_get(
 
     errors = []
     reached = False
+    rejected = False
     for port in ports_to_try:
         url = f"http://{sensor_ip}:{port}{path_and_query}"
         try:
@@ -565,10 +582,20 @@ def http_get(
         except (OSError, http.client.HTTPException) as error:
             reached = reached or not isinstance(error, SensorUnreachableError)
             errors.append(f"port {port}: {error}")
+            rejected = rejected or isinstance(error, SensorCommandRejectedError)
+            if not retry_safe and not isinstance(
+                error, (SensorUnreachableError, SensorCommandRejectedError)
+            ):
+                raise OSError(
+                    f"Sensor HTTP request failed: {'; '.join(errors)} "
+                    "(not resent, because the sensor may already have received the command)"
+                ) from error
 
     # Report whether any request may have reached the sensor, so a caller knows
     # whether it may safely send a command again some other way.
     failure = OSError if reached else SensorUnreachableError
+    if not retry_safe and rejected:
+        failure = SensorCommandRejectedError
     raise failure(f"Sensor HTTP request failed: {'; '.join(errors)}")
 
 
@@ -594,11 +621,15 @@ def require_command_reply(reply: str, command: str, *, allow_empty: bool = False
     if (not reply.strip() and not allow_empty) or re.match(
         r"\s*(error|fail(?:ed|ure)?|invalid|unsupported)\b", reply, re.IGNORECASE
     ):
-        raise OSError(f"Sensor rejected {command}: {reply!r}")
+        raise SensorCommandRejectedError(f"Sensor rejected {command}: {reply!r}")
 
 
 def set_http_attribute(sensor_ip: str, name: str, value: str) -> None:
-    reply = http_get(sensor_ip, f"/command/?set_{quote(name, safe='')}={quote(value, safe=',')}")
+    reply = http_get(
+        sensor_ip,
+        f"/command/?set_{quote(name, safe='')}={quote(value, safe=',')}",
+        retry_safe=False,
+    )
     # Some firmware acknowledges writes with a successful status and an empty body.
     require_command_reply(reply, f"set_{name}", allow_empty=True)
 
@@ -606,7 +637,7 @@ def set_http_attribute(sensor_ip: str, name: str, value: str) -> None:
 def set_attribute_with_fallback(sensor_ip: str, name: str, value: str) -> None:
     try:
         set_http_attribute(sensor_ip, name, value)
-    except OSError as http_error:
+    except (SensorUnreachableError, SensorCommandRejectedError) as http_error:
         command = f"set_attribute {name}={value}"
         try:
             require_command_reply(raw_command(sensor_ip, command), command)
@@ -1682,7 +1713,7 @@ def main() -> None:
             )
 
             print(f"Applying: {net_cmd}...", end=" ")
-            raw_command(args.sensor_ip, net_cmd)
+            require_command_reply(raw_command(args.sensor_ip, net_cmd), net_cmd)
             # set_network is the whole operation. lidar_util sends it and stops; no
             # SDK source and no manual has a command that commits it afterwards.
             print("Done")
@@ -1789,7 +1820,7 @@ def main() -> None:
                     applied_udp_ports_ip = params
                     success = True
                     break
-                except Exception as e:
+                except (SensorUnreachableError, SensorCommandRejectedError) as e:
                     last_err = str(e)
                     continue
 
@@ -1874,11 +1905,11 @@ def main() -> None:
         try:
             set_http_attribute(args.sensor_ip, "reboot", "1")
             print("Done")
-        except Exception as e:
+        except (SensorUnreachableError, SensorCommandRejectedError) as e:
             print(f"Failed: {e}")
             # Fall back to the raw control port.
             try:
-                raw_command(args.sensor_ip, "reboot 1")
+                require_command_reply(raw_command(args.sensor_ip, "reboot 1"), "reboot 1")
                 print("Done (via raw command)")
             except Exception as error:
                 raise OSError("Sensor reboot failed over both control transports") from error
