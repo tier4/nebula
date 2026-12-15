@@ -20,6 +20,8 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <stdexcept>
 #include <vector>
 
 namespace nebula::drivers
@@ -1290,6 +1292,222 @@ TEST_F(TestScanCutterResilience, ContinuousPacketLoss)
       EXPECT_LE(buf.get_angular_span(), max_angle + 500);
     }
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The two state machines, checked against the transition tables in their documentation
+// ---------------------------------------------------------------------------------------------
+
+namespace fsm_test
+{
+
+using scan_cutter::AllSame;
+using scan_cutter::ChannelBufferState;
+using scan_cutter::ChannelFovState;
+using scan_cutter::Different;
+using scan_cutter::TransitionActions;
+
+using Reset = std::optional<scan_cutter::buffer_index_t>;
+using Emit = std::optional<scan_cutter::buffer_index_t>;
+
+const ChannelBufferState buffer0 = AllSame<scan_cutter::buffer_index_t>{0};
+const ChannelBufferState buffer1 = AllSame<scan_cutter::buffer_index_t>{1};
+const ChannelBufferState buffers_split = Different{};
+const ChannelFovState all_in_fov = AllSame<bool>{true};
+const ChannelFovState all_outside_fov = AllSame<bool>{false};
+const ChannelFovState fov_mixed = Different{};
+
+void expect_actions(const TransitionActions & actual, Reset reset, Emit emit)
+{
+  EXPECT_EQ(actual.reset_timestamp_buffer, reset);
+  EXPECT_EQ(actual.emit_scan_buffer, emit);
+}
+
+}  // namespace fsm_test
+
+TEST(TestFsmCutInFov, DeterminesTheStateFromTheBufferStateAndTheCurrentBuffer)
+{
+  using namespace fsm_test;
+  using State = FsmCutInFov::State;
+
+  EXPECT_EQ(FsmCutInFov::determine_state(buffer0, 0), State::F0);
+  EXPECT_EQ(FsmCutInFov::determine_state(buffer1, 1), State::F1);
+  // The current buffer does not matter while all channels are in the same buffer
+  EXPECT_EQ(FsmCutInFov::determine_state(buffer0, 1), State::F0);
+  EXPECT_EQ(FsmCutInFov::determine_state(buffer1, 0), State::F1);
+  // A split is a crossing out of the current buffer
+  EXPECT_EQ(FsmCutInFov::determine_state(buffers_split, 0), State::C0_1);
+  EXPECT_EQ(FsmCutInFov::determine_state(buffers_split, 1), State::C1_0);
+}
+
+TEST(TestFsmCutInFov, TransitionActionsFollowTheDocumentedTable)
+{
+  using namespace fsm_test;
+  using State = FsmCutInFov::State;
+
+  struct Row
+  {
+    State from;
+    State to;
+    Reset reset;
+    Emit emit;
+  };
+  // Transitions that the table in fsm_cut_in_fov.hpp marks with an action
+  const std::vector<Row> table = {
+    {State::F0, State::C0_1, 1, std::nullopt},
+    {State::F0, State::F1, 1, 0},
+    {State::C0_1, State::F1, std::nullopt, 0},
+    {State::F1, State::C1_0, 0, std::nullopt},
+    {State::F1, State::F0, 0, 1},
+    {State::C1_0, State::F0, std::nullopt, 1},
+  };
+  const std::vector<State> all_states = {State::F0, State::C0_1, State::F1, State::C1_0};
+
+  for (const auto from : all_states) {
+    for (const auto to : all_states) {
+      SCOPED_TRACE(testing::Message() << static_cast<int>(from) << " -> " << static_cast<int>(to));
+      const bool forbidden =
+        (from == State::C0_1 && to == State::C1_0) || (from == State::C1_0 && to == State::C0_1);
+      if (forbidden) {
+        EXPECT_THROW(
+          static_cast<void>(FsmCutInFov::get_transition_actions(from, to)), std::runtime_error);
+        continue;
+      }
+
+      Reset expected_reset = std::nullopt;
+      Emit expected_emit = std::nullopt;
+      for (const auto & row : table) {
+        if (row.from == from && row.to == to) {
+          expected_reset = row.reset;
+          expected_emit = row.emit;
+        }
+      }
+      expect_actions(FsmCutInFov::get_transition_actions(from, to), expected_reset, expected_emit);
+    }
+  }
+}
+
+TEST(TestFsmCutInFov, StepCombinesTheStatesBeforeAndAfter)
+{
+  using namespace fsm_test;
+
+  // Buffer 0 fills up, then channels spread over both buffers, then all move on to buffer 1
+  expect_actions(FsmCutInFov::step(buffer0, buffers_split, 0), 1, std::nullopt);
+  expect_actions(FsmCutInFov::step(buffers_split, buffer1, 0), std::nullopt, 0);
+  expect_actions(FsmCutInFov::step(buffer0, buffer1, 0), 1, 0);
+  // ... and back again
+  expect_actions(FsmCutInFov::step(buffer1, buffers_split, 1), 0, std::nullopt);
+  expect_actions(FsmCutInFov::step(buffers_split, buffer0, 1), std::nullopt, 1);
+  expect_actions(FsmCutInFov::step(buffer1, buffer0, 1), 0, 1);
+  // Nothing changes
+  expect_actions(FsmCutInFov::step(buffer0, buffer0, 0), std::nullopt, std::nullopt);
+  expect_actions(FsmCutInFov::step(buffers_split, buffers_split, 1), std::nullopt, std::nullopt);
+}
+
+TEST(TestFsmCutAtFovEnd, DeterminesTheStateFromBufferStateFovStateAndCurrentBuffer)
+{
+  using namespace fsm_test;
+  using State = FsmCutAtFovEnd::State;
+
+  // All channels in one buffer: F if any channel is inside the FoV, O if all are outside
+  EXPECT_EQ(FsmCutAtFovEnd::determine_state(buffer0, all_in_fov, 0), State::F0);
+  EXPECT_EQ(FsmCutAtFovEnd::determine_state(buffer0, fov_mixed, 0), State::F0);
+  EXPECT_EQ(FsmCutAtFovEnd::determine_state(buffer0, all_outside_fov, 0), State::O0);
+  EXPECT_EQ(FsmCutAtFovEnd::determine_state(buffer1, all_in_fov, 1), State::F1);
+  EXPECT_EQ(FsmCutAtFovEnd::determine_state(buffer1, fov_mixed, 1), State::F1);
+  EXPECT_EQ(FsmCutAtFovEnd::determine_state(buffer1, all_outside_fov, 1), State::O1);
+  // The current buffer does not matter while all channels are in the same buffer
+  EXPECT_EQ(FsmCutAtFovEnd::determine_state(buffer0, all_in_fov, 1), State::F0);
+  EXPECT_EQ(FsmCutAtFovEnd::determine_state(buffer1, all_outside_fov, 0), State::O1);
+
+  // A split is a crossing out of the current buffer, whatever the FoV state is
+  for (const auto & fov : {all_in_fov, all_outside_fov, fov_mixed}) {
+    EXPECT_EQ(FsmCutAtFovEnd::determine_state(buffers_split, fov, 0), State::C0_1);
+    EXPECT_EQ(FsmCutAtFovEnd::determine_state(buffers_split, fov, 1), State::C1_0);
+  }
+}
+
+TEST(TestFsmCutAtFovEnd, TransitionActionsFollowTheDocumentedTable)
+{
+  using namespace fsm_test;
+  using State = FsmCutAtFovEnd::State;
+
+  struct Row
+  {
+    State from;
+    State to;
+    Reset reset;
+    Emit emit;
+  };
+  // Transitions that the table in fsm_cut_at_fov_end.hpp marks with an action, for buffer 0 and,
+  // by symmetry, for buffer 1
+  const std::vector<Row> table = {
+    {State::O0, State::F0, 0, std::nullopt},
+    {State::O0, State::C0_1, 0, std::nullopt},
+    {State::O0, State::O1, 1, 0},
+    {State::F0, State::O1, std::nullopt, 0},
+    {State::F0, State::F1, 1, 0},
+    {State::C0_1, State::O1, std::nullopt, 0},
+    {State::C0_1, State::F1, 1, 0},
+    {State::O1, State::F1, 1, std::nullopt},
+    {State::O1, State::C1_0, 1, std::nullopt},
+    {State::O1, State::O0, 0, 1},
+    {State::F1, State::O0, std::nullopt, 1},
+    {State::F1, State::F0, 0, 1},
+    {State::C1_0, State::O0, std::nullopt, 1},
+    {State::C1_0, State::F0, 0, 1},
+  };
+  const std::vector<State> all_states = {State::O0, State::F0, State::C0_1,
+                                         State::O1, State::F1, State::C1_0};
+
+  for (const auto from : all_states) {
+    for (const auto to : all_states) {
+      SCOPED_TRACE(testing::Message() << static_cast<int>(from) << " -> " << static_cast<int>(to));
+      const bool forbidden =
+        (from == State::C0_1 && to == State::C1_0) || (from == State::C1_0 && to == State::C0_1);
+      if (forbidden) {
+        EXPECT_THROW(
+          static_cast<void>(FsmCutAtFovEnd::get_transition_actions(from, to)), std::runtime_error);
+        continue;
+      }
+
+      Reset expected_reset = std::nullopt;
+      Emit expected_emit = std::nullopt;
+      for (const auto & row : table) {
+        if (row.from == from && row.to == to) {
+          expected_reset = row.reset;
+          expected_emit = row.emit;
+        }
+      }
+      expect_actions(
+        FsmCutAtFovEnd::get_transition_actions(from, to), expected_reset, expected_emit);
+    }
+  }
+}
+
+TEST(TestFsmCutAtFovEnd, StepCombinesTheStatesBeforeAndAfter)
+{
+  using namespace fsm_test;
+
+  // A frame enters the FoV in buffer 0, ends, and the next frame starts in buffer 1 (outside FoV)
+  expect_actions(
+    FsmCutAtFovEnd::step(buffer0, buffer0, all_outside_fov, all_in_fov, 0), 0, std::nullopt);
+  expect_actions(
+    FsmCutAtFovEnd::step(buffer0, buffer1, all_in_fov, all_outside_fov, 0), std::nullopt, 0);
+  expect_actions(FsmCutAtFovEnd::step(buffer0, buffer1, all_in_fov, all_in_fov, 0), 1, 0);
+  // Channels spread over both buffers while the FoV state is mixed
+  expect_actions(
+    FsmCutAtFovEnd::step(buffer0, buffers_split, all_outside_fov, fov_mixed, 0), 0, std::nullopt);
+  expect_actions(FsmCutAtFovEnd::step(buffers_split, buffer1, fov_mixed, all_in_fov, 0), 1, 0);
+  // The mirror image, starting from buffer 1
+  expect_actions(FsmCutAtFovEnd::step(buffer1, buffer0, all_outside_fov, all_outside_fov, 1), 0, 1);
+  expect_actions(FsmCutAtFovEnd::step(buffer1, buffer0, all_in_fov, all_in_fov, 1), 0, 1);
+  expect_actions(
+    FsmCutAtFovEnd::step(buffer1, buffer0, all_in_fov, all_outside_fov, 1), std::nullopt, 1);
+  // Staying in the same state, even a crossing one, is not a transition
+  expect_actions(
+    FsmCutAtFovEnd::step(buffers_split, buffers_split, fov_mixed, fov_mixed, 0), std::nullopt,
+    std::nullopt);
 }
 
 }  // namespace nebula::drivers

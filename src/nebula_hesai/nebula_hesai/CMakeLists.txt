@@ -105,6 +105,11 @@ if(BUILD_TESTING)
   target_include_directories(test_hesai_functional_safety PRIVATE include)
   target_link_libraries(test_hesai_functional_safety hesai_ros_wrapper)
 
+  # ROS layer test
+  ament_add_gtest(test_hesai_ros_wrapper tests/test_hesai_ros_wrapper.cpp)
+  target_include_directories(test_hesai_ros_wrapper PRIVATE include)
+  target_link_libraries(test_hesai_ros_wrapper hesai_ros_wrapper)
+
   # Decoder tests
   add_library(hesai_ros_decoder_test SHARED tests/hesai_ros_decoder_test.cpp)
   target_link_libraries(

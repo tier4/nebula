@@ -59,6 +59,47 @@ private:
 
 }  // namespace
 
+namespace
+{
+
+/// A logger that uses the default (steady clock based) throttling time
+class DefaultClockLogger : public Logger
+{
+public:
+  void debug(const std::string & message) override { messages.push_back("DEBUG " + message); }
+  void info(const std::string & message) override { messages.push_back("INFO " + message); }
+  void warn(const std::string & message) override { messages.push_back("WARN " + message); }
+  void error(const std::string & message) override { messages.push_back("ERROR " + message); }
+
+  std::shared_ptr<Logger> child(const std::string &) override
+  {
+    return std::make_shared<DefaultClockLogger>();
+  }
+
+  std::vector<std::string> messages;
+};
+
+}  // namespace
+
+TEST(Logger, ThrottlingUsesTheSteadyClockByDefault)
+{
+  DefaultClockLogger logger;
+
+  // The throttling period is far longer than the test runs, so only the first message of the call
+  // site gets through. This only holds if the default clock does not go backwards or jump.
+  for (int i = 0; i < 3; ++i) {
+    logger.throttled(std::chrono::hours(1)).info("steady");
+  }
+  EXPECT_EQ(logger.messages, std::vector<std::string>{"INFO steady"});
+
+  // A zero period never throttles
+  logger.messages.clear();
+  for (int i = 0; i < 3; ++i) {
+    logger.throttled(std::chrono::nanoseconds(0)).warn("always");
+  }
+  EXPECT_EQ(logger.messages.size(), 3U);
+}
+
 TEST(Logger, ThrottledLetsFirstMessageThrough)
 {
   RecordingLogger logger;

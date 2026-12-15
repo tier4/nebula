@@ -59,6 +59,22 @@ if(BUILD_TESTING)
   ament_add_gtest(test_severity_latch test/test_severity_latch.cpp)
   target_link_libraries(test_severity_latch nebula_core_ros
                         diagnostic_updater::diagnostic_updater)
+
+  ament_add_gtest(test_ros_utilities test/test_ros_utilities.cpp)
+  target_link_libraries(test_ros_utilities nebula_core_ros)
+
+  ament_add_gtest(test_agnocast_runtime test/test_agnocast_runtime.cpp)
+  target_link_libraries(test_agnocast_runtime nebula_core_ros)
+
+  find_package(sync_tooling_msgs REQUIRED)
+  find_package(std_msgs REQUIRED)
+  ament_add_gtest(test_sync_tooling_worker test/test_sync_tooling_worker.cpp)
+  target_link_libraries(test_sync_tooling_worker nebula_core_ros)
+  ament_target_dependencies(test_sync_tooling_worker sync_tooling_msgs std_msgs)
+
+  ament_add_gtest(test_diagnostic_tasks test/test_diagnostic_tasks.cpp)
+  target_link_libraries(test_diagnostic_tasks nebula_core_ros
+                        diagnostic_updater::diagnostic_updater)
 endif()
 
 ament_export_include_directories("include/${PROJECT_NAME}")

@@ -44,3 +44,10 @@ ament_export_dependencies(
   velodyne_msgs)
 
 ament_package()
+
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+
+  ament_add_gtest(test_velodyne_decoders test/test_velodyne_decoders.cpp)
+  target_link_libraries(test_velodyne_decoders nebula_velodyne_decoders)
+endif()

@@ -13,14 +13,21 @@
 // limitations under the License.
 
 #include "nebula_hesai/diagnostics/functional_safety_advanced.hpp"
+#include "nebula_hesai/diagnostics/packet_loss_diagnostic.hpp"
 #include "nebula_hesai_decoders/decoders/functional_safety.hpp"
 
 #include <boost/range/algorithm/sort.hpp>
 
 #include <gtest/gtest-param-test.h>
 #include <gtest/gtest.h>
+#include <unistd.h>
 
 #include <filesystem>
+#include <fstream>
+#include <map>
+#include <memory>
+#include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -197,4 +204,145 @@ TEST(FunctionalSafetyAdvanced, PopulateStatus)
   functional_safety_advanced.populate_status(Severity::OK, {0x1111}, status);
   EXPECT_EQ(status.level, diagnostic_msgs::msg::DiagnosticStatus::OK);
   EXPECT_EQ(status.message, "Operating nominally");
+}
+
+TEST(FunctionalSafetyAdvanced, ReadingAMissingCsvThrows)
+{
+  try {
+    nebula::ros::read_error_definitions_from_csv("/nonexistent/error_definitions.csv");
+    FAIL() << "expected an exception";
+  } catch (const std::runtime_error & e) {
+    EXPECT_STREQ(e.what(), "Failed to open CSV file: /nonexistent/error_definitions.csv");
+  }
+}
+
+TEST(FunctionalSafetyAdvanced, ErrorDefinitionsArePrintedWithCodeAndSeverity)
+{
+  std::ostringstream os;
+  os << nebula::ros::ErrorDefinition{0x0a1b, "Aaa", Severity::WARNING} << ", "
+     << nebula::ros::ErrorDefinition{0x1111, "Bbb", Severity::OK} << ", "
+     << nebula::ros::ErrorDefinition{0xffff, "Ccc", Severity::ERROR};
+  EXPECT_EQ(os.str(), "0x0a1b (WARNING), 0x1111 (OK), 0xffff (ERROR)");
+}
+
+TEST(FunctionalSafetyAdvanced, ErrorDefinitionsWithAnInvalidSeverityCannotBeReported)
+{
+  // Characterization: an error definition with a severity that is not one of the known ones makes
+  // reporting the status of the code throw. (The CSV reader never produces such definitions.)
+  const auto invalid_severity = static_cast<Severity>(9);
+  nebula::ros::FunctionalSafetyAdvanced functional_safety_advanced(
+    {{0x1111, "Aaa", invalid_severity}}, {});
+  diagnostic_msgs::msg::DiagnosticStatus status;
+  try {
+    functional_safety_advanced.populate_status(Severity::OK, {0x1111}, status);
+    FAIL() << "expected an exception";
+  } catch (const std::runtime_error & e) {
+    EXPECT_STREQ(e.what(), "Unknown severity level: 9");
+  }
+}
+
+TEST(FunctionalSafetyAdvanced, PopulateStatusListsKnownUnknownAndExemptedCodes)
+{
+  nebula::ros::FunctionalSafetyAdvanced functional_safety_advanced(error_definitions(), {0x2222});
+  diagnostic_msgs::msg::DiagnosticStatus status;
+  functional_safety_advanced.populate_status(Severity::OK, {0x3333, 0x2222, 0x7777}, status);
+
+  // 0x3333 is an error, 0x7777 has no definition and is reported with the sensor severity (OK)
+  EXPECT_EQ(status.level, DiagnosticStatus::ERROR);
+  EXPECT_EQ(status.message, "Sensor reports 2 errors");
+  std::map<std::string, std::string> values;
+  for (const auto & kv : status.values) {
+    values[kv.key] = kv.value;
+  }
+  EXPECT_EQ(values.at("0x3333"), "[E] Ccc");
+  EXPECT_EQ(values.at("0x2222"), "[Exempted] [W] Bbb");
+  EXPECT_EQ(values.at("0x7777"), "[O] Unknown error");
+}
+
+TEST(FunctionalSafetyStatusStrings, DescribeTheSeverityAndNumberOfErrors)
+{
+  using nebula::ros::detail::error_codes_to_string;
+  using nebula::ros::detail::status_to_string;
+
+  EXPECT_EQ(status_to_string(Severity::OK, 0), "Operating nominally");
+  EXPECT_EQ(status_to_string(Severity::WARNING, 0), "Unknown warning");
+  EXPECT_EQ(status_to_string(Severity::ERROR, 0), "Unknown error");
+  EXPECT_EQ(status_to_string(Severity::OK, 2), "Sensor reports OK, but sent 2 error codes.");
+  EXPECT_EQ(status_to_string(Severity::WARNING, 3), "Sensor reports 3 warnings");
+  EXPECT_EQ(status_to_string(Severity::ERROR, 1), "Sensor reports 1 errors");
+
+  EXPECT_EQ(error_codes_to_string({}), "No error codes");
+  EXPECT_EQ(error_codes_to_string({0x1}), "0x0001");
+  EXPECT_EQ(error_codes_to_string({0x1234, 0xabcd}), "0x1234, 0xabcd");
+}
+
+namespace
+{
+/// Writes a CSV with a single line into a temporary file and parses it
+std::vector<nebula::ros::ErrorDefinition> parse_csv_line(const std::string & line)
+{
+  const auto path =
+    std::filesystem::temp_directory_path() / ("hesai_fusa_" + std::to_string(::getpid()) + ".csv");
+  {
+    std::ofstream file(path);
+    file << line << "\n";
+  }
+  try {
+    auto result = nebula::ros::read_error_definitions_from_csv(path);
+    std::filesystem::remove(path);
+    return result;
+  } catch (...) {
+    std::filesystem::remove(path);
+    throw;
+  }
+}
+}  // namespace
+
+TEST(FunctionalSafetyAdvanced, FaultCodeBoundsAreChecked)
+{
+  const auto max = parse_csv_line("0xFFFF;Max;ERROR");
+  ASSERT_EQ(max.size(), 1U);
+  EXPECT_EQ(max[0].code, 0xFFFF);
+
+  EXPECT_THROW(parse_csv_line("0x10000;Too big;ERROR"), std::runtime_error);
+  EXPECT_THROW(parse_csv_line("1234;No prefix;ERROR"), std::runtime_error);
+  EXPECT_THROW(parse_csv_line("0;Too short;ERROR"), std::runtime_error);
+  // Characterization: a code without digits is not rejected with a line-specific error, but with
+  // the exception of std::stoul
+  EXPECT_THROW(parse_csv_line("0x;No digits;ERROR"), std::invalid_argument);
+}
+
+TEST(PacketLossDiagnosticTask, SeverityDependsOnTheNumberOfLostPacketsSinceTheLastRun)
+{
+  auto clock = std::make_shared<rclcpp::Clock>(RCL_STEADY_TIME);
+  nebula::ros::PacketLossDiagnosticTask task(3, clock);
+
+  const auto run = [&task]() {
+    diagnostic_updater::DiagnosticStatusWrapper wrapper;
+    task.run(wrapper);
+    return static_cast<DiagnosticStatus>(wrapper);
+  };
+
+  auto status = run();
+  EXPECT_EQ(status.level, DiagnosticStatus::OK);
+  EXPECT_EQ(status.message, "No packet loss");
+
+  task.on_lost(1);
+  task.on_lost(1);
+  status = run();
+  EXPECT_EQ(status.level, DiagnosticStatus::WARN);
+  EXPECT_EQ(status.message, "Slight packet loss");
+  EXPECT_EQ(status.values.at(0).key, "Lost packets");
+  EXPECT_EQ(status.values.at(0).value, "2");
+  EXPECT_EQ(status.values.at(1).value, "3");
+
+  // The count is reset after each run, and the threshold itself already is an error
+  task.on_lost(3);
+  status = run();
+  EXPECT_EQ(status.level, DiagnosticStatus::ERROR);
+  EXPECT_EQ(status.message, "Severe packet loss");
+
+  task.on_lost(100);
+  EXPECT_EQ(run().level, DiagnosticStatus::ERROR);
+  EXPECT_EQ(run().level, DiagnosticStatus::OK);
 }

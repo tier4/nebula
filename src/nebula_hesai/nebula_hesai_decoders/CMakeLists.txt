@@ -32,6 +32,15 @@ if(BUILD_TESTING)
 
   ament_add_gtest(test_point_filters tests/test_point_filters.cpp)
   target_link_libraries(test_point_filters nebula_hesai_decoders)
+
+  ament_add_gtest(test_hesai_sensors tests/test_hesai_sensors.cpp)
+  target_link_libraries(test_hesai_sensors nebula_hesai_decoders)
+
+  ament_add_gtest(test_hesai_driver tests/test_hesai_driver.cpp)
+  target_compile_definitions(
+    test_hesai_driver
+    PRIVATE _SRC_CALIBRATION_DIR_PATH="${CMAKE_CURRENT_SOURCE_DIR}/calibration/")
+  target_link_libraries(test_hesai_driver nebula_hesai_decoders)
 endif()
 
 install(TARGETS nebula_hesai_decoders EXPORT export_nebula_hesai_decoders)

@@ -75,6 +75,15 @@ if(BUILD_TESTING)
     nebula_velodyne_decoders::nebula_velodyne_decoders
     diagnostic_updater::diagnostic_updater)
 
+  # ROS layer (node and wrappers) tests
+  ament_add_gtest(test_velodyne_ros_wrappers tests/test_velodyne_ros_wrappers.cpp)
+  target_include_directories(test_velodyne_ros_wrappers PRIVATE include)
+  target_link_libraries(
+    test_velodyne_ros_wrappers
+    velodyne_ros_wrapper
+    nebula_core_ros::nebula_core_ros
+    diagnostic_updater::diagnostic_updater)
+
   # VLS128 tests
   add_library(velodyne_ros_decoder_test_vls128 SHARED
               tests/velodyne_ros_decoder_test_vls128.cpp)

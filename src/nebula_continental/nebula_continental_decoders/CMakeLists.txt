@@ -36,3 +36,13 @@ ament_export_dependencies(Boost continental_msgs diagnostic_msgs nebula_core_com
                           nebula_continental_common nebula_msgs)
 
 ament_package()
+
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+
+  ament_add_gtest(test_ars548_decoder test/test_ars548_decoder.cpp)
+  target_link_libraries(test_ars548_decoder nebula_continental_decoders)
+
+  ament_add_gtest(test_srr520_decoder test/test_srr520_decoder.cpp)
+  target_link_libraries(test_srr520_decoder nebula_continental_decoders)
+endif()

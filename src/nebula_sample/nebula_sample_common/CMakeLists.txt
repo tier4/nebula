@@ -21,3 +21,13 @@ ament_export_targets(export_nebula_sample_common)
 ament_export_dependencies(nebula_core_common nebula_core_decoders)
 
 ament_package()
+
+if(BUILD_TESTING)
+  find_package(ament_lint_auto REQUIRED)
+  ament_lint_auto_find_test_dependencies()
+
+  find_package(ament_cmake_gtest REQUIRED)
+
+  ament_add_gtest(test_sample_common test/test_sample_common.cpp)
+  target_link_libraries(test_sample_common nebula_sample_common)
+endif()

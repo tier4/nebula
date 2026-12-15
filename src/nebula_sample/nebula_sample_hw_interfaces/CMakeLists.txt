@@ -24,3 +24,13 @@ ament_export_targets(export_nebula_sample_hw_interfaces)
 ament_export_dependencies(nebula_core_common nebula_sample_common nebula_core_hw_interfaces)
 
 ament_package()
+
+if(BUILD_TESTING)
+  find_package(ament_lint_auto REQUIRED)
+  ament_lint_auto_find_test_dependencies()
+
+  find_package(ament_cmake_gtest REQUIRED)
+
+  ament_add_gtest(test_sample_hw_interface test/test_sample_hw_interface.cpp)
+  target_link_libraries(test_sample_hw_interface nebula_sample_hw_interfaces)
+endif()

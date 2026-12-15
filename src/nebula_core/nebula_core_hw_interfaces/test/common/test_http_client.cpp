@@ -6,15 +6,18 @@
 #include <arpa/inet.h>
 #include <gtest/gtest.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace nebula::drivers::connections
@@ -299,6 +302,265 @@ TEST(TestHttpClient, TestConnectionDropMidResponse)
     EXPECT_STREQ(e.what(), "Connection closed");
   }
 }
+
+/// A server on an ephemeral port that sends scripted bytes to the first client and records its
+/// request. After the script, the connection is closed or held open.
+class ScriptedServer
+{
+public:
+  struct Step
+  {
+    std::string bytes;
+    std::chrono::milliseconds delay_after{0};
+  };
+
+  ScriptedServer(std::vector<Step> script, bool hold_open_after_script = false)
+  : script_(std::move(script)), hold_open_(hold_open_after_script)
+  {
+    fd_ = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd_ == -1) throw std::runtime_error("Failed to create server socket");
+
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    address.sin_port = 0;
+    if (bind(fd_, reinterpret_cast<sockaddr *>(&address), sizeof(address)) < 0) {
+      throw std::runtime_error("Bind failed");
+    }
+    socklen_t len = sizeof(address);
+    getsockname(fd_, reinterpret_cast<sockaddr *>(&address), &len);
+    port_ = ntohs(address.sin_port);
+
+    if (listen(fd_, 1) < 0) throw std::runtime_error("Listen failed");
+
+    thread_ = std::thread([this]() {
+      int client = accept(fd_, nullptr, nullptr);
+      if (client < 0) return;
+
+      // Read the request up to the end of the headers (and the body, if announced)
+      std::string request;
+      char buffer[1024];
+      while (request.find("\r\n\r\n") == std::string::npos) {
+        ssize_t n = read(client, buffer, sizeof(buffer));
+        if (n <= 0) break;
+        request.append(buffer, static_cast<size_t>(n));
+      }
+      {
+        std::lock_guard lock(mutex_);
+        request_ = request;
+      }
+
+      for (const auto & step : script_) {
+        send(client, step.bytes.data(), step.bytes.size(), MSG_NOSIGNAL);
+        std::this_thread::sleep_for(step.delay_after);
+      }
+
+      if (hold_open_) {
+        // Wait until the client is done (closes) or the server is destroyed
+        while (!stop_) {
+          pollfd pfd{client, POLLIN, 0};
+          if (poll(&pfd, 1, 20) > 0) {
+            char c;
+            if (read(client, &c, 1) <= 0) break;
+          }
+        }
+      }
+      ::close(client);
+    });
+  }
+
+  ~ScriptedServer()
+  {
+    stop_ = true;
+    shutdown(fd_, SHUT_RDWR);
+    if (thread_.joinable()) thread_.join();
+    ::close(fd_);
+  }
+
+  [[nodiscard]] uint16_t port() const { return port_; }
+
+  [[nodiscard]] std::string request()
+  {
+    std::lock_guard lock(mutex_);
+    return request_;
+  }
+
+private:
+  std::vector<Step> script_;
+  bool hold_open_;
+  int fd_{-1};
+  uint16_t port_{0};
+  std::atomic_bool stop_{false};
+  std::thread thread_;
+  std::mutex mutex_;
+  std::string request_;
+};
+
+/// Run a GET against a server that answers with `response` and return the error message, or the
+/// body prefixed with "BODY:" on success
+std::string get_from(const std::string & response, int timeout_ms = 1000)
+{
+  ScriptedServer server({{response}});
+  HttpClient client(g_localhost_ip, server.port());
+  try {
+    return "BODY:" + client.get("/x", timeout_ms);
+  } catch (const SocketError & e) {
+    return e.what();
+  }
+}
+
+TEST(TestHttpClientScripted, RequestsAreFramedAsHttp11)
+{
+  {
+    ScriptedServer server({{"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nOK"}});
+    HttpClient client(g_localhost_ip, server.port());
+    EXPECT_EQ(client.get("/api/status"), "OK");
+    EXPECT_EQ(
+      server.request(), "GET /api/status HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
+  }
+  {
+    ScriptedServer server({{"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nOK"}});
+    HttpClient client(g_localhost_ip, server.port());
+    EXPECT_EQ(client.post("cmd", "a=1&b=2"), "OK");
+    EXPECT_EQ(
+      server.request().substr(0, server.request().find("\r\n\r\n") + 4),
+      "POST /cmd HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+      "Content-Type: application/x-www-form-urlencoded\r\n"
+      "Content-Length: 7\r\nConnection: close\r\n\r\n");
+  }
+}
+
+TEST(TestHttpClientScripted, NegativeTimeoutIsRejected)
+{
+  HttpClient client(g_localhost_ip, 1);
+  try {
+    client.get("/x", -1);
+    FAIL() << "expected an exception";
+  } catch (const UsageError & e) {
+    EXPECT_STREQ(e.what(), "timeout_ms must be non-negative");
+  }
+  EXPECT_THROW(client.post("/x", "", -5), UsageError);
+  EXPECT_THROW(client.request("GET / HTTP/1.1\r\n\r\n", -1), UsageError);
+}
+
+TEST(TestHttpClientScripted, ZeroTimeoutDoesNotWaitForTheResponse)
+{
+  // Characterization: with a timeout of 0, the connection is made without a connect timeout, but
+  // the receive deadline has already passed when the response is awaited.
+  ScriptedServer server({{"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nOK"}});
+  HttpClient client(g_localhost_ip, server.port());
+  try {
+    client.get("/x", 0);
+    FAIL() << "expected an exception";
+  } catch (const SocketError & e) {
+    EXPECT_STREQ(e.what(), "HTTP receive timeout");
+  }
+}
+
+TEST(TestHttpClientScripted, HeaderAndBodyMayArriveInSeveralPieces)
+{
+  ScriptedServer server({
+    {"HTTP/1.1 200 OK\r\nContent-Le", std::chrono::milliseconds(50)},
+    {"ngth: 10\r\n\r", std::chrono::milliseconds(50)},  // cspell:ignore ngth
+    {"\nHello", std::chrono::milliseconds(50)},
+    {"Wor", std::chrono::milliseconds(50)},
+    {"ld"},
+  });
+  HttpClient client(g_localhost_ip, server.port());
+  // The header terminator itself is split across two pieces ("\r\n\r" and "\n")
+  EXPECT_EQ(client.get("/pieces", 2000), "HelloWorld");
+}
+
+TEST(TestHttpClientScripted, BodyIsCutAtContentLength)
+{
+  EXPECT_EQ(get_from("HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabcdef"), "BODY:abc");
+}
+
+TEST(TestHttpClientScripted, EmptyBodyIsReturnedWithoutWaiting)
+{
+  ScriptedServer server({{"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n"}}, true);
+  HttpClient client(g_localhost_ip, server.port());
+  EXPECT_EQ(client.get("/empty", 1000), "");
+}
+
+TEST(TestHttpClientScripted, ContentLengthIsParsedLeniently)
+{
+  EXPECT_EQ(get_from("HTTP/1.1 200 OK\r\ncontent-LENGTH:   \t4 \t\r\n\r\nbody"), "BODY:body");
+  EXPECT_EQ(
+    get_from("HTTP/1.1 200 OK\r\nServer: x\r\nContent-Length: 2\r\nX-Other: 5\r\n\r\nhi"),
+    "BODY:hi");
+}
+
+TEST(TestHttpClientScripted, MalformedResponsesAreRejectedWithAnExplanation)
+{
+  EXPECT_EQ(get_from("HTTP/1.1 200 OK\r\n\r\n"), "Invalid HTTP response: malformed status line");
+  EXPECT_EQ(
+    get_from("FTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\nx"),
+    "Invalid HTTP response: status line does not start with HTTP/");
+  EXPECT_EQ(
+    get_from("HTTP/1.1 200 OK\r\nServer: x\r\n\r\nx"),
+    "Invalid HTTP response: missing Content-Length");
+  EXPECT_EQ(
+    get_from("HTTP/1.1 200 OK\r\nContent-Length:\r\nServer: x\r\n\r\nx"),
+    "Invalid HTTP response: malformed Content-Length");
+  EXPECT_EQ(
+    get_from("HTTP/1.1 200 OK\r\nContent-Length:  \t \r\n\r\nx"),
+    "Invalid HTTP response: malformed Content-Length");
+  EXPECT_EQ(
+    get_from("HTTP/1.1 200 OK\r\nContent-Length: abc\r\n\r\nx"),
+    "Invalid HTTP response: non-numeric Content-Length");
+  EXPECT_EQ(
+    get_from("HTTP/1.1 200 OK\r\nContent-Length: -1\r\n\r\nx"),
+    "Invalid HTTP response: non-numeric Content-Length");
+  EXPECT_EQ(
+    get_from("HTTP/1.1 200 OK\r\nContent-Length: 12 34\r\n\r\nx"),
+    "Invalid HTTP response: non-numeric Content-Length");
+  EXPECT_EQ(
+    get_from("HTTP/1.1 200 OK\r\nTRANSFER-Encoding: Chunked\r\n\r\n0\r\n\r\n"),
+    "Invalid HTTP response: chunked transfer encoding is not supported");
+}
+
+TEST(TestHttpClientScripted, ContentLengthBeyondTheRangeIsRejected)
+{
+  const std::string message =
+    get_from("HTTP/1.1 200 OK\r\nContent-Length: 99999999999999999999999999\r\n\r\nx");
+  EXPECT_EQ(message.rfind("Invalid HTTP response: Content-Length out of range: ", 0), 0U)
+    << message;
+}
+
+TEST(TestHttpClientScripted, ServerThatSendsNothingAndClosesIsAnError)
+{
+  ScriptedServer server({});
+  HttpClient client(g_localhost_ip, server.port());
+  EXPECT_THROW(client.get("/x", 500), SocketError);
+}
+
+TEST(TestHttpClientScripted, ServerThatStopsMidBodyTimesOut)
+{
+  // The connection stays open but the body never completes
+  ScriptedServer server({{"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc"}}, true);
+  HttpClient client(g_localhost_ip, server.port());
+  const auto start = std::chrono::steady_clock::now();
+  try {
+    client.get("/x", 200);
+    FAIL() << "expected an exception";
+  } catch (const SocketError & e) {
+    EXPECT_STREQ(e.what(), "HTTP receive timeout");
+  }
+  const auto elapsed = std::chrono::steady_clock::now() - start;
+  EXPECT_GE(elapsed, 190ms);
+  EXPECT_LT(elapsed, 2000ms);
+}
+
+TEST(TestHttpClientScripted, RawRequestsAreSentAsIs)
+{
+  ScriptedServer server({{"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\npong"}});
+  HttpClient client(g_localhost_ip, server.port());
+  const std::string raw = "PING /raw HTTP/1.1\r\nHost: custom\r\n\r\n";
+  EXPECT_EQ(client.request(raw, 1000), "pong");
+  EXPECT_EQ(server.request(), raw);
+}
+
 }  // namespace nebula::drivers::connections
 
 int main(int argc, char * argv[])

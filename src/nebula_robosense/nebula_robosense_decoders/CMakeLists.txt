@@ -49,3 +49,15 @@ ament_export_dependencies(Boost nebula_core_common nebula_robosense_common
                           nebula_core_decoders)
 
 ament_package()
+
+if(BUILD_TESTING)
+  find_package(ament_lint_auto REQUIRED)
+  ament_lint_auto_find_test_dependencies()
+
+  find_package(ament_cmake_gtest REQUIRED)
+
+  ament_add_gtest(test_robosense_decoders test/test_robosense_decoders.cpp)
+  target_link_libraries(
+    test_robosense_decoders nebula_robosense_decoders
+    nebula_robosense_decoders_info)
+endif()

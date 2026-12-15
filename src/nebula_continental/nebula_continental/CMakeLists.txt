@@ -157,6 +157,19 @@ if(BUILD_TESTING)
     nebula_continental_decoders::nebula_continental_decoders
     diagnostic_updater::diagnostic_updater)
 
+  # ROS wrapper tests
+  ament_add_gtest(test_ars548_ros_wrapper tests/test_ars548_ros_wrapper.cpp)
+  target_include_directories(test_ars548_ros_wrapper PRIVATE include)
+  target_link_libraries(test_ars548_ros_wrapper continental_ars548_ros_wrapper)
+
+  ament_add_gtest(test_ars548_hw_wrapper tests/test_ars548_hw_wrapper.cpp)
+  target_include_directories(test_ars548_hw_wrapper PRIVATE include)
+  target_link_libraries(test_ars548_hw_wrapper continental_ars548_ros_wrapper)
+
+  ament_add_gtest(test_srr520_ros_wrapper tests/test_srr520_ros_wrapper.cpp)
+  target_include_directories(test_srr520_ros_wrapper PRIVATE include)
+  target_link_libraries(test_srr520_ros_wrapper continental_srr520_ros_wrapper)
+
   install(DIRECTORY test_resources DESTINATION share/${PROJECT_NAME})
 endif()
 

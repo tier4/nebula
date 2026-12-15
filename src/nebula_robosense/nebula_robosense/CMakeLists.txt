@@ -67,3 +67,13 @@ ament_export_dependencies(
   yaml-cpp)
 
 ament_package()
+
+if(BUILD_TESTING)
+  find_package(ament_lint_auto REQUIRED)
+  ament_lint_auto_find_test_dependencies()
+
+  find_package(ament_cmake_gtest REQUIRED)
+
+  ament_add_gtest(test_robosense_ros_wrapper test/test_robosense_ros_wrapper.cpp)
+  target_link_libraries(test_robosense_ros_wrapper robosense_ros_wrapper)
+endif()

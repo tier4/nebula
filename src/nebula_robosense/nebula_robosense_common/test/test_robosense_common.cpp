@@ -20,9 +20,13 @@
 #include <cmath>
 #include <filesystem>
 #include <initializer_list>
+#include <istream>
 #include <sstream>
+#include <streambuf>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace
 {
@@ -54,6 +58,73 @@ std::filesystem::path make_temp_file_path(std::string_view stem)
 {
   return std::filesystem::temp_directory_path() /
          (std::string(stem) + "_" + std::to_string(getpid()) + ".csv");
+}
+
+// std::istream cannot produce NaN (libstdc++ fails to parse "nan"), so this stream replays
+// scripted values through ADL-selected operator>> overloads, to reach the NaN rejection in
+// load_from_stream (a template on the stream type).
+class ScriptedStream : public std::istream
+{
+public:
+  struct Record
+  {
+    size_t laser_id;
+    float elevation;
+    float azimuth;
+  };
+
+  explicit ScriptedStream(std::vector<Record> records)
+  : std::istream(&buffer_), buffer_("Laser id,Elevation,Azimuth\n"), records_(std::move(records))
+  {
+  }
+
+  std::stringbuf buffer_;
+  std::vector<Record> records_;
+  size_t record_index_{0};
+  int field_{0};
+
+  template <typename T>
+  void feed(T & value)
+  {
+    const auto & r = records_.at(record_index_);
+    switch (field_) {
+      case 0:
+        value = static_cast<T>(r.laser_id);
+        break;
+      case 1:
+        value = static_cast<T>(',');
+        break;
+      case 2:
+        value = static_cast<T>(r.elevation);
+        break;
+      case 3:
+        value = static_cast<T>(',');
+        break;
+      default:
+        value = static_cast<T>(r.azimuth);
+        break;
+    }
+    if (++field_ == 5) {
+      field_ = 0;
+      ++record_index_;
+    }
+  }
+};
+
+ScriptedStream & operator>>(ScriptedStream & stream, size_t & value)
+{
+  stream.feed(value);
+  return stream;
+}
+ScriptedStream & operator>>(ScriptedStream & stream, char & value)
+{
+  stream.feed(value);
+  return stream;
+}
+ScriptedStream & operator>>(ScriptedStream & stream, float & value)
+{
+  stream.feed(value);
+  return stream;
 }
 
 TEST(RobosenseCommonTest, RobosenseReturnModeParsingCoversKnownAndUnknownValues)
@@ -191,6 +262,60 @@ TEST(RobosenseCommonTest, CalibrationConfigurationReportsFileErrors)
     configuration.load_from_file(missing_directory_file.string()),
     Status::INVALID_CALIBRATION_FILE);
   EXPECT_EQ(configuration.save_file(missing_directory_file.string()), Status::CANNOT_SAVE_FILE);
+}
+
+TEST(RobosenseCommonTest, CalibrationConfigurationRejectsNanValuesAndResetsAllCorrections)
+{
+  RobosenseCalibrationConfiguration configuration{};
+  configuration.set_channel_size(2);
+
+  ScriptedStream stream({{1, 1.0F, 2.0F}, {2, std::nanf(""), 4.0F}});
+  EXPECT_EQ(configuration.load_from_stream(stream), Status::INVALID_CALIBRATION_FILE);
+
+  // A failed load invalidates every channel, including the valid one
+  for (size_t i = 0; i < 2; ++i) {
+    EXPECT_TRUE(std::isnan(configuration.get_correction(i).elevation));
+    EXPECT_TRUE(std::isnan(configuration.get_correction(i).azimuth));
+    EXPECT_FALSE(configuration.get_correction(i).has_value());
+  }
+
+  // NaN azimuth is rejected as well
+  RobosenseCalibrationConfiguration other{};
+  other.set_channel_size(1);
+  ScriptedStream stream2({{1, 1.0F, std::nanf("")}});
+  EXPECT_EQ(other.load_from_stream(stream2), Status::INVALID_CALIBRATION_FILE);
+}
+
+TEST(RobosenseCommonTest, CalibrationConfigurationOnlyReportsDuplicatesWhenBothAnglesDiffer)
+{
+  // Characterization: a repeated laser id is only reported as duplicate when BOTH elevation and
+  // azimuth differ from the stored values (the condition uses && where || looks intended).
+  // Both loads fail anyway because laser 2 is never given.
+  RobosenseCalibrationConfiguration both_differ{};
+  both_differ.set_channel_size(2);
+  testing::internal::CaptureStdout();
+  EXPECT_EQ(
+    both_differ.load_from_string(
+      "Laser id,Elevation,Azimuth\n"
+      "1,1.0,2.0\n"
+      "1,3.0,5.0\n"),
+    Status::INVALID_CALIBRATION_FILE);
+  const auto differing_output = testing::internal::GetCapturedStdout();
+  EXPECT_NE(differing_output.find("Duplicate calibration data for laser id: 1"), std::string::npos);
+  EXPECT_NE(differing_output.find("Missing calibration data"), std::string::npos);
+
+  RobosenseCalibrationConfiguration one_differs{};
+  one_differs.set_channel_size(2);
+  testing::internal::CaptureStdout();
+  EXPECT_EQ(
+    one_differs.load_from_string(
+      "Laser id,Elevation,Azimuth\n"
+      "1,1.0,2.0\n"
+      "1,1.0,5.0\n"),
+    Status::INVALID_CALIBRATION_FILE);
+  const auto partial_output = testing::internal::GetCapturedStdout();
+  EXPECT_EQ(partial_output.find("Duplicate"), std::string::npos);
+  EXPECT_NE(partial_output.find("Missing calibration data"), std::string::npos);
 }
 
 }  // namespace
