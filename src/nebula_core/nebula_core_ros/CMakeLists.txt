@@ -38,16 +38,16 @@ target_include_directories(
 target_link_libraries(
   nebula_core_ros
   PUBLIC Boost::headers
-         diagnostic_msgs::diagnostic_msgs
+         ${diagnostic_msgs_TARGETS}
          diagnostic_updater::diagnostic_updater
-         geometry_msgs::geometry_msgs
+         ${geometry_msgs_TARGETS}
          message_filters::message_filters
          nebula_core_common::nebula_core_common
          rclcpp::rclcpp
          rcpputils::rcpputils
          rosbag2_storage::rosbag2_storage
-         sensor_msgs::sensor_msgs
-         std_msgs::std_msgs
+         ${sensor_msgs_TARGETS}
+         ${std_msgs_TARGETS}
          sync_tooling_msgs::sync_tooling_msgs
          tf2::tf2
          tf2_ros::tf2_ros)
