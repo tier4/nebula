@@ -216,15 +216,17 @@ TEST(TestUdp, SourcePortFilteringIsExplicitAndSupportsWildcard)
   destination.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
   destination.sin_port = htons(g_host_port);
   const std::vector<uint8_t> payload{1, 2, 3};
-  for (int mode = 0; mode < 4; ++mode) {
+  for (int mode = 0; mode < 7; ++mode) {
     SCOPED_TRACE(mode);
     UdpSocket::Builder builder(g_localhost_ip, g_host_port);
-    builder.limit_to_sender(g_localhost_ip, other_port);
-    if (mode != 0) {
+    if (mode < 4) builder.limit_to_sender(g_localhost_ip, other_port);
+    if (mode > 0 && mode < 4) {
       builder.limit_to_sender_endpoint(
         g_localhost_ip, mode == 1   ? source_port
                         : mode == 2 ? other_port
                                     : 0);
+    } else if (mode >= 4) {
+      builder.limit_to_sender_port(mode == 4 ? source_port : mode == 5 ? other_port : 0);
     }
     auto receiver = std::move(builder).bind();
     ASSERT_EQ(
@@ -233,7 +235,7 @@ TEST(TestUdp, SourcePortFilteringIsExplicitAndSupportsWildcard)
         reinterpret_cast<const sockaddr *>(&destination), sizeof(destination)),
       static_cast<ssize_t>(payload.size()));
     const auto received = receive_once(receiver, g_send_receive_timeout);
-    ASSERT_EQ(received.has_value(), mode != 2);
+    ASSERT_EQ(received.has_value(), mode != 2 && mode != 5);
     if (received) {
       EXPECT_EQ(received->first, payload);
     }

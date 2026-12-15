@@ -294,6 +294,8 @@ Status SeyondHwInterface::sensor_interface_start()
     if (is_multicast || sensor_config_.setup_sensor) {
       builder.limit_to_sender_endpoint(
         sensor_config_.connection.sensor_ip, sensor_config_.connection.udp_source_port);
+    } else {
+      builder.limit_to_sender_port(sensor_config_.connection.udp_source_port);
     }
 
     udp_socket_.emplace(std::move(builder).bind());

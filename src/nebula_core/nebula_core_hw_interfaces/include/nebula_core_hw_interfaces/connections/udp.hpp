@@ -57,7 +57,8 @@ class UdpSocket
     size_t buffer_size{1500};
     Endpoint host{};
     std::optional<in_addr> multicast_ip;
-    std::optional<Endpoint> sender_filter;
+    std::optional<in_addr> sender_ip_filter;
+    uint16_t sender_port_filter{0};
     std::optional<Endpoint> send_to;
   };
 
@@ -129,7 +130,15 @@ public:
     /// Filter by both sender IP and port. Zero accepts any port while still filtering the IP.
     Builder && limit_to_sender_endpoint(const std::string & sender_ip, uint16_t sender_port)
     {
-      config_.sender_filter.emplace(Endpoint{parse_ip(sender_ip).value_or_throw(), sender_port});
+      config_.sender_ip_filter = parse_ip(sender_ip).value_or_throw();
+      config_.sender_port_filter = sender_port;
+      return std::move(*this);
+    }
+
+    /// Set the sender port filter without changing the IP filter. Zero accepts any port.
+    Builder && limit_to_sender_port(uint16_t sender_port)
+    {
+      config_.sender_port_filter = sender_port;
       return std::move(*this);
     }
 
@@ -405,10 +414,11 @@ private:
 
   bool is_accepted_sender(const sockaddr_in & sender_addr)
   {
-    if (!config_.sender_filter) return true;
-    return sender_addr.sin_addr.s_addr == config_.sender_filter->ip.s_addr &&
-           (config_.sender_filter->port == 0 ||
-            ntohs(sender_addr.sin_port) == config_.sender_filter->port);
+    if (
+      config_.sender_port_filter != 0 && ntohs(sender_addr.sin_port) != config_.sender_port_filter)
+      return false;
+    return !config_.sender_ip_filter ||
+           sender_addr.sin_addr.s_addr == config_.sender_ip_filter->s_addr;
   }
 
   SockFd sock_fd_;
