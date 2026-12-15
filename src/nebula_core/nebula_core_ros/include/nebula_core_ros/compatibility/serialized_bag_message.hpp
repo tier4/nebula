@@ -21,16 +21,30 @@
 namespace nebula::ros
 {
 
-#ifdef ROS_DISTRO_HUMBLE
-uint64_t get_timestamp_ns(const rosbag2_storage::SerializedBagMessage & bag_message)
+namespace detail
 {
-  return bag_message.time_stamp;
-}
-#else
-uint64_t get_timestamp_ns(const rosbag2_storage::SerializedBagMessage & bag_message)
+
+// The receive timestamp is `recv_timestamp` from Iron on and `time_stamp` before that. Overload
+// resolution prefers the `int` overload, which only exists if the newer field does.
+template <typename MessageT>
+auto get_timestamp_ns(const MessageT & bag_message, int /* preferred */)
+  -> decltype(bag_message.recv_timestamp)
 {
   return bag_message.recv_timestamp;
 }
-#endif
+
+template <typename MessageT>
+auto get_timestamp_ns(const MessageT & bag_message, long /* fallback */)  // NOLINT(runtime/int)
+  -> decltype(bag_message.time_stamp)
+{
+  return bag_message.time_stamp;
+}
+
+}  // namespace detail
+
+inline uint64_t get_timestamp_ns(const rosbag2_storage::SerializedBagMessage & bag_message)
+{
+  return detail::get_timestamp_ns(bag_message, 0);
+}
 
 }  // namespace nebula::ros
