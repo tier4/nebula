@@ -18,6 +18,7 @@
 #include <nebula_seyond_decoders/seyond_packet.hpp>
 #include <rclcpp/rclcpp.hpp>
 
+#include <diagnostic_msgs/msg/diagnostic_array.hpp>
 #include <nebula_msgs/msg/nebula_packets.hpp>
 #include <sensor_msgs/msg/point_cloud2.hpp>
 
@@ -28,6 +29,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <future>
@@ -167,6 +169,7 @@ TEST_P(PacketToCloudTest, GeneratedPacketsPublishAllCloudFormatsThroughRosOrPass
   options.append_parameter_override("sensor_model", model);
   options.append_parameter_override("frame_id", "test_lidar");
   options.append_parameter_override("use_sensor_time", true);
+  options.append_parameter_override("diagnostic_updater.period", 0.05);
   options.append_parameter_override("return_mode", requested_return_mode(model, mode));
   // Compact layouts (Robin E1X, Hummingbird) need an angle table to project points.
   if (model == "RobinE1X" || model == "HummingbirdD1")
@@ -180,6 +183,24 @@ TEST_P(PacketToCloudTest, GeneratedPacketsPublishAllCloudFormatsThroughRosOrPass
   std::vector<sensor_msgs::msg::PointCloud2::SharedPtr> clouds(3);
   std::vector<rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr> subscriptions;
   const std::vector<std::string> topics{"seyond_points", "aw_points", "aw_points_ex"};
+  bool healthy_with_ignored_messages = false;
+  auto diagnostics = probe->create_subscription<diagnostic_msgs::msg::DiagnosticArray>(
+    "/diagnostics", 10, [&](const diagnostic_msgs::msg::DiagnosticArray & message) {
+      for (const auto & status : message.status) {
+        if (
+          status.name.find(ns) == std::string::npos ||
+          status.name.find("seyond_packets") == std::string::npos)
+          continue;
+        uint64_t ignored = 0, unsupported = 0, invalid = 0;
+        for (const auto & value : status.values) {
+          if (value.key == "ignored_packets") ignored = std::stoull(value.value);
+          if (value.key == "unsupported_packets") unsupported = std::stoull(value.value);
+          if (value.key == "invalid_packets") invalid = std::stoull(value.value);
+        }
+        healthy_with_ignored_messages =
+          status.level == 0 && ignored > 0 && unsupported == 0 && invalid == 0;
+      }
+    });
   for (size_t i = 0; i < topics.size(); ++i) {
     subscriptions.push_back(probe->create_subscription<sensor_msgs::msg::PointCloud2>(
       topics[i], rclcpp::SensorDataQoS(),
@@ -188,7 +209,13 @@ TEST_P(PacketToCloudTest, GeneratedPacketsPublishAllCloudFormatsThroughRosOrPass
   rclcpp::executors::SingleThreadedExecutor executor;
   executor.add_node(wrapper->get_node_base_interface());
   executor.add_node(probe);
-  const auto packets = make_packets(model, mode);
+  auto packets = make_packets(model, mode);
+  auto log_packet = packets.packets.front();
+  auto * log_header = reinterpret_cast<SeyondFalconDataPacket *>(log_packet.data.data());
+  log_header->type = 3;
+  log_header->common.checksum =
+    nebula::drivers::seyond_packet_checksum(log_packet.data.data(), log_packet.data.size());
+  packets.packets.push_back(log_packet);
   const auto & packet = packets.packets.front();
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
   nebula::drivers::connections::SockFd sender{
@@ -196,19 +223,26 @@ TEST_P(PacketToCloudTest, GeneratedPacketsPublishAllCloudFormatsThroughRosOrPass
   if (live) {
     ASSERT_GE(sender.get(), 0);
   }
-  while (std::chrono::steady_clock::now() < deadline && (!clouds[0] || !clouds[1] || !clouds[2])) {
+  while (std::chrono::steady_clock::now() < deadline &&
+         (!clouds[0] || !clouds[1] || !clouds[2] || !healthy_with_ignored_messages)) {
     if (live) {
       ASSERT_EQ(
         sendto(
           sender.get(), packet.data.data(), packet.data.size(), 0,
           reinterpret_cast<sockaddr *>(&destination), sizeof(destination)),
         static_cast<ssize_t>(packet.data.size()));
+      ASSERT_EQ(
+        sendto(
+          sender.get(), log_packet.data.data(), log_packet.data.size(), 0,
+          reinterpret_cast<sockaddr *>(&destination), sizeof(destination)),
+        static_cast<ssize_t>(log_packet.data.size()));
     } else {
       publisher->publish(packets);
     }
     executor.spin_some();
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
+  ASSERT_TRUE(healthy_with_ignored_messages);
   for (const auto & cloud : clouds) {
     ASSERT_TRUE(cloud);
     EXPECT_EQ(cloud->header.frame_id, "test_lidar");
