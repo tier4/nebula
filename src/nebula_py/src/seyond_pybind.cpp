@@ -214,12 +214,16 @@ private:
     const auto & telemetry = decoder_->telemetry();
     const auto invalid = telemetry.invalid_packets.load();
     const auto unsupported = telemetry.unsupported_packets.load();
+    const auto ignored = telemetry.ignored_packets.load();
     const auto uncalibrated = telemetry.missing_calibration_packets.load();
     decoder_->unpack(packet.data, timestamp(packet.stamp));
     // Truncated, corrupt (bad magic number or checksum) or inconsistent packets.
     if (telemetry.invalid_packets.load() != invalid) return PACKET_PARSE_FAILED;
     // Intact packets whose type or layout is not point cloud data of the configured model.
-    if (telemetry.unsupported_packets.load() != unsupported) return PACKET_IGNORED;
+    if (
+      telemetry.unsupported_packets.load() != unsupported ||
+      telemetry.ignored_packets.load() != ignored)
+      return PACKET_IGNORED;
     // Point cloud packets that the decoder cannot project without (more) calibration data.
     if (telemetry.missing_calibration_packets.load() != uncalibrated) return DRIVER_NOT_OK;
     return std::nullopt;

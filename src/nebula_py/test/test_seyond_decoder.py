@@ -304,11 +304,12 @@ def stamped(payloads):
     return NebulaPackets(packets=packets)
 
 
-def test_intact_packets_without_point_cloud_data_are_ignored(case):
+@pytest.mark.parametrize("item_type", [2, 3, 255])
+def test_intact_packets_without_point_cloud_data_are_ignored(case, item_type):
     model, _, create, packets = case
     decoder = create()
-    # An item type that no model decodes, e.g. a status message, in an intact packet.
-    result = decoder.decode(stamped(_fixtures.packets(model, 255)))
+    # Vendor messages/logs and unknown intact types preserve the same Python contract.
+    result = decoder.decode(stamped(_fixtures.packets(model, item_type)))
     assert result.errors == {DecodeError.PACKET_IGNORED: 3}
     assert not result.results
     assert_clouds_equal(
