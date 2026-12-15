@@ -129,7 +129,8 @@ When the driver controls the sensor, and for multicast, packets must come from
 `sensor_ip`; passive unicast reception accepts any sender so captures can be
 replayed. If the sensor reports a unicast destination other than `host_ip`,
 diagnostics say so, because setup does not move the sensor's destination. `udp_source_port` defaults to `0`
-(any sender port); a nonzero value also filters by sender port. Control attributes
+(any sender port); a nonzero value filters by sender port in every receive mode,
+including passive unicast replay. Control attributes
 encode query metacharacters while preserving the sensor protocol's comma-separated
 values. Calibration downloads have a ten-second overall deadline.
 
