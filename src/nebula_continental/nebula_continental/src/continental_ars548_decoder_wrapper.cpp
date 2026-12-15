@@ -760,13 +760,12 @@ ContinentalARS548DecoderWrapper::convert_to_pointcloud(
     point.range_rate_std = detection.range_rate_std;
     point.rcs = detection.rcs;
     point.measurement_id = detection.measurement_id;
-    point.positive_predictive_value =
-      ars548::normalize_probability(detection.raw_positive_predictive_value);
+    // The probability fields are uint8: they hold the sensor's raw 0 to 100 values
+    point.positive_predictive_value = detection.raw_positive_predictive_value;
     point.classification = detection.classification;
-    point.multi_target_probability =
-      ars548::normalize_probability(detection.raw_multi_target_probability);
+    point.multi_target_probability = detection.raw_multi_target_probability;
     point.object_id = detection.object_id;
-    point.ambiguity_flag = ars548::normalize_probability(detection.raw_ambiguity_flag);
+    point.ambiguity_flag = detection.raw_ambiguity_flag;
 
     output_pointcloud.emplace_back(point);
   }
@@ -794,13 +793,12 @@ ContinentalARS548DecoderWrapper::convert_to_pointcloud(
     point.status_measurement = object.status_measurement;
     point.status_movement = object.status_movement;
     point.position_reference = object.position_reference;
-    point.classification_car = ars548::normalize_probability(object.raw_classification_car);
-    point.classification_truck = ars548::normalize_probability(object.raw_classification_truck);
-    point.classification_motorcycle =
-      ars548::normalize_probability(object.raw_classification_motorcycle);
-    point.classification_bicycle = ars548::normalize_probability(object.raw_classification_bicycle);
-    point.classification_pedestrian =
-      ars548::normalize_probability(object.raw_classification_pedestrian);
+    // The classification fields are uint8: they hold the sensor's raw 0 to 100 values
+    point.classification_car = object.raw_classification_car;
+    point.classification_truck = object.raw_classification_truck;
+    point.classification_motorcycle = object.raw_classification_motorcycle;
+    point.classification_bicycle = object.raw_classification_bicycle;
+    point.classification_pedestrian = object.raw_classification_pedestrian;
     point.dynamics_abs_vel_x = static_cast<float>(object.absolute_velocity.x);
     point.dynamics_abs_vel_y = static_cast<float>(object.absolute_velocity.y);
     point.dynamics_rel_vel_x = static_cast<float>(object.relative_velocity.x);
