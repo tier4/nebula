@@ -28,7 +28,7 @@ Here you will find information about the background of the project, how to insta
 
 - [Design](https://tier4.github.io/nebula/design)
 - [Supported Sensors](https://tier4.github.io/nebula/supported_sensors)
-- [Seyond LiDARs](https://tier4.github.io/nebula/seyond_lidars)
+- [Seyond LiDARs](docs/seyond_lidars.md)
 - [Installation](https://tier4.github.io/nebula/installation)
 - [Launching with ROS 2](https://tier4.github.io/nebula/usage)
 - [Parameters](https://tier4.github.io/nebula/parameters)
