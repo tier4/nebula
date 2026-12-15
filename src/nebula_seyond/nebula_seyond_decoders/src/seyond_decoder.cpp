@@ -75,6 +75,8 @@ const int robinw_v_angle_diff_base = 240;
 const int robine1x_inset_line_offset = 18;
 constexpr double packet_angle_units_per_degree = 32768.0 / 180.0;
 const uint8_t item_type_sphere_pointcloud = 1;
+const uint8_t item_type_message = 2;
+const uint8_t item_type_message_log = 3;
 const uint8_t item_type_robinw_sphere_pointcloud = 7;
 const uint8_t item_type_robinw_compact_pointcloud = 13;
 // The Robin E1X is the Robin Elite: its compact item type and 12-set angle table.
@@ -452,6 +454,21 @@ SeyondPacketDecodeResult SeyondDecoder::unpack(
       static_cast<long double>(std::numeric_limits<uint64_t>::max())) {
     ++telemetry_.invalid_packets;
     return {0, 0, false};
+  }
+  const auto * header = reinterpret_cast<const SeyondFalconDataPacket *>(packet_data.data());
+  if (header->type == item_type_message || header->type == item_type_message_log) {
+    const size_t header_size = common->major_version == protocol_v1_major_version
+                                 ? sizeof(SeyondFalconDataPacket)
+                                 : sizeof(SeyondDataPacket);
+    if (
+      common->size < header_size ||
+      static_cast<uint64_t>(header->item_number) * header->item_size > common->size - header_size) {
+      ++telemetry_.invalid_packets;
+      return {0, 0, false};
+    }
+    // Messages share the data envelope but are not point traffic or frame boundaries.
+    ++telemetry_.ignored_packets;
+    return {packet_timestamp_us_to_ns(common->ts_start_us), 0, false};
   }
   ++telemetry_.packets;
   telemetry_.timestamp_sync_type = common->timestamp_sync_type;

@@ -50,6 +50,7 @@ public:
     std::atomic<uint64_t> packets{0};
     std::atomic<uint64_t> invalid_packets{0};
     std::atomic<uint64_t> unsupported_packets{0};
+    std::atomic<uint64_t> ignored_packets{0};  ///< Valid non-cloud message/log packets.
     std::atomic<uint64_t> sequence_gaps{0};
     std::atomic<uint64_t> missing_calibration_packets{0};
     std::atomic<uint64_t> discarded_scans{0};

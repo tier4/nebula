@@ -93,6 +93,64 @@ TEST(SeyondDecoder, RobinE1XDoesNotGuessAtSpherePackets)
   EXPECT_EQ(decoder.telemetry().unsupported_packets.load(), 1U);
 }
 
+TEST(SeyondDecoder, MessagePacketsAreNotRejectedOrCountedAsPointTraffic)
+{
+  for (auto model :
+       {SeyondSensorModel::FALCON_K, SeyondSensorModel::ROBIN_W, SeyondSensorModel::ROBIN_E1X,
+        SeyondSensorModel::HUMMINGBIRD_D1}) {
+    SeyondSensorConfiguration config;
+    config.sensor_model = model;
+    for (uint8_t type : {2, 3}) {
+      for (bool short_header : {false, true}) {
+        SCOPED_TRACE(static_cast<int>(model));
+        SCOPED_TRACE(type);
+        SCOPED_TRACE(short_header);
+        const auto bytes = short_header ? make_packet<SeyondFalconDataPacket>(type, 0, uint32_t{})
+                                        : make_packet<SeyondDataPacket>(type, 0, uint32_t{});
+        SeyondDecoder decoder(config, [](auto, auto) { FAIL() << "Message published a cloud"; });
+        const auto result = decoder.unpack(bytes);
+        EXPECT_EQ(result.points_unpacked, 0U);
+        EXPECT_FALSE(result.scan_complete);
+        EXPECT_EQ(decoder.telemetry().ignored_packets.load(), 1U);
+        EXPECT_EQ(decoder.telemetry().packets.load(), 0U);
+        EXPECT_EQ(decoder.telemetry().unsupported_packets.load(), 0U);
+        EXPECT_EQ(decoder.telemetry().invalid_packets.load(), 0U);
+      }
+    }
+  }
+}
+
+TEST(SeyondDecoder, CorruptAndTruncatedMessagesAreStillInvalid)
+{
+  SeyondSensorConfiguration config;
+  config.sensor_model = SeyondSensorModel::ROBIN_W;
+  for (uint8_t type : {2, 3}) {
+    const auto valid = make_packet<SeyondDataPacket>(type, 0, uint32_t{});
+    for (int fault = 0; fault < 3; ++fault) {
+      auto bytes = valid;
+      if (fault == 0) {
+        bytes.back() ^= 1;
+      } else {
+        if (fault == 1) bytes.resize(sizeof(SeyondFalconDataPacket));
+        const uint32_t size = bytes.size();
+        std::memcpy(bytes.data() + offsetof(SeyondPacketCommon, size), &size, sizeof(size));
+        if (fault == 2) {
+          const uint16_t oversized_item = bytes.size();
+          std::memcpy(
+            bytes.data() + offsetof(SeyondDataPacket, item_size), &oversized_item,
+            sizeof(oversized_item));
+        }
+        const auto crc = seyond_packet_checksum(bytes.data(), bytes.size());
+        std::memcpy(bytes.data() + offsetof(SeyondPacketCommon, checksum), &crc, sizeof(crc));
+      }
+      SeyondDecoder decoder(config, [](auto, auto) { FAIL() << "Invalid message published"; });
+      decoder.unpack(bytes);
+      EXPECT_EQ(decoder.telemetry().ignored_packets.load(), 0U);
+      EXPECT_EQ(decoder.telemetry().invalid_packets.load(), 1U);
+    }
+  }
+}
+
 TEST(SeyondDecoder, FalconHeaderFollowsProtocolVersion)
 {
   // The same block decodes the same way behind either header layout.
