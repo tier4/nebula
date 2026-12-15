@@ -24,11 +24,12 @@ target_link_libraries(
 ament_target_dependencies(_hesai_pybind PUBLIC nebula_msgs pandar_msgs sensor_msgs)
 
 pybind11_add_module(_seyond_pybind src/seyond_pybind.cpp)
-target_link_libraries(_seyond_pybind PRIVATE
-  nebula_core_ros::nebula_core_ros
-  nebula_seyond_decoders::nebula_seyond_decoders
-  rclcpp::rclcpp)
-ament_target_dependencies(_seyond_pybind PUBLIC nebula_msgs sensor_msgs)
+target_link_libraries(
+  _seyond_pybind
+  PRIVATE nebula_core_ros::nebula_core_ros
+          nebula_seyond_decoders::nebula_seyond_decoders
+          rclcpp::rclcpp
+  PUBLIC ${nebula_msgs_TARGETS} ${sensor_msgs_TARGETS})
 
 ament_get_python_install_dir(python_install_dir)
 install(TARGETS _hesai_pybind _seyond_pybind
