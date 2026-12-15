@@ -546,15 +546,18 @@ def test_direct_http_parser_and_socket_ownership(monkeypatch, body, connection):
     assert connect.call_args.args == (("192.0.2.1", 8010),)
 
 
-@pytest.mark.parametrize("status", [302, 404, 500])
+@pytest.mark.parametrize("status", [302, 400, 404, 405, 500, 501, 503])
 def test_http_errors_and_redirects_never_follow_another_endpoint(monkeypatch, status):
     sock = HttpWireSocket(
         f"HTTP/1.1 {status} Error\r\nLocation: http://other/test\r\nContent-Length: 0\r\n\r\n".encode()
     )
     connect = MagicMock(return_value=sock)
     monkeypatch.setattr(cli.socket, "create_connection", connect)
-    with pytest.raises(OSError, match=f"status {status}"):
+    with pytest.raises(OSError, match=f"status {status}") as raised:
         direct_urlopen("http://192.0.2.1/test", 5)
+    assert isinstance(raised.value, cli.SensorCommandRejectedError) == (
+        status in (400, 404, 405, 501)
+    )
     connect.assert_called_once()
     assert sock.closed
 
@@ -611,7 +614,7 @@ def test_attribute_urls_escape_parameters(monkeypatch):
     cli.set_http_attribute("sensor", "a b", "x&y")
     assert getter.call_args_list == [
         call("sensor", "/command/?a%20b"),
-        call("sensor", "/command/?set_a%20b=x%26y"),
+        call("sensor", "/command/?set_a%20b=x%26y", retry_safe=False),
     ]
 
 
@@ -619,7 +622,9 @@ def test_attribute_lists_preserve_commas_without_query_injection(monkeypatch):
     getter = MagicMock(return_value="OK")
     monkeypatch.setattr(cli, "http_get", getter)
     cli.set_http_attribute("sensor", "roi", "1,2&x=y#%+ \r\n")
-    getter.assert_called_once_with("sensor", "/command/?set_roi=1,2%26x%3Dy%23%25%2B%20%0D%0A")
+    getter.assert_called_once_with(
+        "sensor", "/command/?set_roi=1,2%26x%3Dy%23%25%2B%20%0D%0A", retry_safe=False
+    )
 
 
 def mock_socket(monkeypatch, chunks):
@@ -662,7 +667,9 @@ def test_raw_command_retries_a_command_that_never_connected(monkeypatch):
     monkeypatch.setattr(cli, "http_get", http)
     assert cli.raw_command("sensor", "reboot 1") == "OK"
     connection.sendall.assert_not_called()
-    http.assert_called_once_with("sensor", "/command/?reboot%201", port=8010, as_bytes=False)
+    http.assert_called_once_with(
+        "sensor", "/command/?reboot%201", port=8010, as_bytes=False, retry_safe=False
+    )
 
 
 def test_raw_command_retries_queries_after_a_lost_reply(monkeypatch):
@@ -715,12 +722,49 @@ def test_http_reports_whether_any_request_connected(monkeypatch):
     assert not isinstance(raised.value, cli.SensorUnreachableError)
 
 
+@pytest.mark.parametrize("failure", [TimeoutError("lost reply"), OSError("connection reset")])
+def test_http_write_never_retries_after_an_ambiguous_failure(monkeypatch, failure):
+    transport = MagicMock(side_effect=failure)
+    monkeypatch.setattr(cli, "urlopen", transport)
+    with pytest.raises(OSError, match="not resent"):
+        cli.set_http_attribute("sensor", "reboot", "1")
+    transport.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        cli.SensorUnreachableError("not connected"),
+        cli.SensorCommandRejectedError("unsupported endpoint"),
+    ],
+)
+def test_http_write_can_try_another_port_after_a_safe_failure(monkeypatch, failure):
+    response = MagicMock()
+    response.__enter__.return_value = response
+    response.length = 0
+    response.read.return_value = b"OK"
+    transport = MagicMock(side_effect=[failure, response])
+    monkeypatch.setattr(cli, "urlopen", transport)
+    cli.set_http_attribute("sensor", "reboot", "1")
+    assert transport.call_count == 2
+
+
+def test_http_queries_can_retry_after_a_lost_response(monkeypatch):
+    transport = MagicMock(side_effect=TimeoutError("lost reply"))
+    monkeypatch.setattr(cli, "urlopen", transport)
+    with pytest.raises(OSError):
+        cli.get_http_attribute("sensor", "model")
+    assert transport.call_count == 2
+
+
 def test_raw_command_http_fallback(monkeypatch):
     monkeypatch.setattr(cli, "CONTROL_PORT", 8010)
     http = MagicMock(return_value="reply")
     monkeypatch.setattr(cli, "http_get", http)
     assert cli.raw_command("sensor", "get_status") == "reply"
-    http.assert_called_once_with("sensor", "/command/?get_status", port=8010, as_bytes=False)
+    http.assert_called_once_with(
+        "sensor", "/command/?get_status", port=8010, as_bytes=False, retry_safe=True
+    )
 
 
 def test_binary_download_and_truncation(monkeypatch, tmp_path):
@@ -1319,17 +1363,78 @@ def test_destination_rejection_is_a_command_failure(monkeypatch, cli_environment
         cli.main()
 
 
+def test_destination_format_fallback_does_not_repeat_an_ambiguous_write(
+    monkeypatch, cli_environment
+):
+    cli.read_config_info("unused").udp_field_count = 6
+
+    def fail(ip, name, value):
+        if name == "udp_ports_ip":
+            raise TimeoutError("lost destination acknowledgement")
+
+    cli_environment[0].side_effect = fail
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["seyond_config.py", "--sensor-ip", "192.168.1.2", "--destination-ip", "192.168.1.4"],
+    )
+    with pytest.raises(TimeoutError, match="lost destination acknowledgement"):
+        cli.main()
+    writes = [args for args in cli_environment[0].call_args_list if args.args[1] == "udp_ports_ip"]
+    assert len(writes) == 1
+
+
 @pytest.mark.parametrize("attribute", ["enabled", "mode"])
-def test_start_control_fallback_is_acknowledged_once(monkeypatch, cli_environment, attribute):
+@pytest.mark.parametrize("failure", [cli.SensorUnreachableError, cli.SensorCommandRejectedError])
+def test_start_control_fallback_is_acknowledged_once(
+    monkeypatch, cli_environment, attribute, failure
+):
     def reject(ip, name, value):
         if name == attribute:
-            raise OSError("HTTP unavailable")
+            raise failure("HTTP unavailable or rejected")
 
     cli_environment[0].side_effect = reject
     monkeypatch.setattr(sys, "argv", ["seyond_config.py", "--sensor-ip", "192.168.1.2", "--start"])
     cli.main()
     expected = f"set_attribute {attribute}={'1' if attribute == 'enabled' else '3'}"
     assert cli_environment[1].call_args_list.count(call("192.168.1.2", expected)) == 1
+
+
+@pytest.mark.parametrize("attribute", ["enabled", "mode"])
+def test_stream_setup_does_not_fall_back_after_ambiguous_http_failure(
+    monkeypatch, cli_environment, attribute
+):
+    def fail(ip, name, value):
+        if name == attribute:
+            raise TimeoutError("lost acknowledgement")
+
+    cli_environment[0].side_effect = fail
+    with pytest.raises(TimeoutError):
+        cli.start_point_cloud_output("192.168.1.2", 2371)
+    cli_environment[1].assert_not_called()
+
+
+def test_reboot_does_not_fall_back_after_ambiguous_http_failure(
+    monkeypatch, cli_environment, capsys
+):
+    cli_environment[0].side_effect = TimeoutError("lost acknowledgement")
+    monkeypatch.setattr(sys, "argv", ["seyond_config.py", "--sensor-ip", "192.168.1.2", "--reboot"])
+    assert cli.run() == 1
+    cli_environment[1].assert_not_called()
+    assert "Done (via raw command)" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("failure", [cli.SensorUnreachableError, cli.SensorCommandRejectedError])
+@pytest.mark.parametrize("reply,exit_code", [("OK", 0), ("ERROR: rejected", 1)])
+def test_reboot_safe_fallback_requires_a_successful_reply(
+    monkeypatch, cli_environment, capsys, failure, reply, exit_code
+):
+    cli_environment[0].side_effect = failure("HTTP unavailable or rejected")
+    cli_environment[1].return_value = reply
+    monkeypatch.setattr(sys, "argv", ["seyond_config.py", "--sensor-ip", "192.168.1.2", "--reboot"])
+    assert cli.run() == exit_code
+    cli_environment[1].assert_called_once_with("192.168.1.2", "reboot 1")
+    assert ("Done (via raw command)" in capsys.readouterr().out) == (exit_code == 0)
 
 
 @pytest.mark.parametrize("option", ["--stop", "--reboot"])
@@ -1504,6 +1609,26 @@ def test_network_change_alone_sends_set_network_and_points_at_new_address(
     output = capsys.readouterr().out
     assert "--sensor-ip 192.168.1.5" in output
     assert "verification skipped" in output
+
+
+@pytest.mark.parametrize("reply", ["ERROR: network settings rejected", "unsupported", ""])
+def test_rejected_network_change_fails_without_announcing_a_new_address(
+    monkeypatch, cli_environment, capsys, reply
+):
+    cli_environment[1].return_value = reply
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["seyond_config.py", "--sensor-ip", "192.168.1.2", "--new-sensor-ip", "192.168.1.5"],
+    )
+    assert cli.run() == 1
+    cli_environment[0].assert_not_called()
+    cli_environment[1].assert_called_once()
+    captured = capsys.readouterr()
+    assert "Sensor rejected set_network" in captured.err
+    assert "Done" not in captured.out
+    assert "--sensor-ip 192.168.1.5" not in captured.out
+    assert "What's Changed" not in captured.out
 
 
 def test_declined_network_change_does_not_stop_or_mutate_sensor(monkeypatch, cli_environment):

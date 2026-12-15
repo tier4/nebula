@@ -29,12 +29,13 @@ when at least one requested calibration artifact was written. Unsupported option
 artifacts may be absent, so inspect the reported filenames for the model's needs.
 A successful HTTP status does not override an explicit command error in its body;
 empty successful HTTP write responses remain supported for older firmware.
-Starting requires acknowledged enable and WorkNormal settings, with
-one raw-control fallback per attribute. A raw control command that changes the
-sensor is sent at most once: it moves on to the HTTP port only when no connection
-to the control port could be made at all, so a timeout or lost reply is reported
-instead of risking, for example, a second reboot. Read-only queries are retried. Rejected destination changes fail the
-command rather than printing a successful summary for the previous destination.
+Starting requires acknowledged enable and WorkNormal settings. HTTP writes and
+raw control commands are not resent after a timeout, lost reply, or other
+ambiguous failure: the sensor may already have applied the change. Another port
+or transport is tried only if no connection was made or the HTTP command was
+explicitly rejected (including HTTP 400, 404, 405, or 501). Read-only queries may
+be retried after a lost reply. Rejected destination and network changes fail the
+command rather than printing a successful change summary.
 If no device information can be obtained over either control transport, the command
 fails with a nonzero exit status instead of presenting a successful readback.
 
