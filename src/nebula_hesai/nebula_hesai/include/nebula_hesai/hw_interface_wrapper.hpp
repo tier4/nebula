@@ -37,9 +37,9 @@ public:
     const std::shared_ptr<const nebula::drivers::HesaiSensorConfiguration> & new_config);
 
   /// @brief Write the calibration-padded FoV to the sensor. A failed PTC exchange is retried the
-  /// same way as in configure_sensor().
-  /// @throws std::runtime_error if the sensor model does not support setting the FoV, or if every
-  /// attempt fails.
+  /// same way as in configure_sensor(). The caller must only use this for sensor models that
+  /// support setting the FoV.
+  /// @throws std::runtime_error if every attempt fails.
   void configure_lidar_range(const drivers::HesaiCalibrationConfigurationBase & calibration);
 
   nebula::Status status();
