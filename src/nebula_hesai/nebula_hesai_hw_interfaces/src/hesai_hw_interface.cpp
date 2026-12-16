@@ -155,6 +155,12 @@ HesaiHwInterface::ptc_cmd_result_t HesaiHwInterface::send_receive(
       return ptc_error_t{g_tcp_error_timeout, 0};
     }
 
+    if (
+      header_bytes[0] != g_ptc_command_header_high || header_bytes[1] != g_ptc_command_header_low) {
+      tcp_socket_.reset();
+      return ptc_error_t{g_tcp_error_invalid_header, 0};
+    }
+
     ptc_error_t error_code;
     error_code.ptc_error_code = header_bytes[3];
 
@@ -1332,6 +1338,7 @@ std::string HesaiHwInterface::pretty_print_ptc_error(ptc_error_t error_code)
   if (error_code.error_flags & g_tcp_error_unexpected_payload) s += "Unexpected payload; ";
   if (error_code.error_flags & g_tcp_error_timeout) s += "Timeout; ";
   if (error_code.error_flags & g_tcp_error_incomplete_response) s += "Incomplete response; ";
+  if (error_code.error_flags & g_tcp_error_invalid_header) s += "Invalid header; ";
   if (error_code.ptc_error_code)
     s += "PTC Error Code: " + std::to_string(error_code.ptc_error_code);
   return s;
