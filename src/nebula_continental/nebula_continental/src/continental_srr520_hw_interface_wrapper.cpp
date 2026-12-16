@@ -22,9 +22,27 @@
 
 #include <algorithm>
 #include <memory>
+#include <string>
+#include <type_traits>
 
 namespace nebula::ros
 {
+namespace
+{
+// message_filters::Subscriber::subscribe() takes only rmw_qos_profile_t on Humble and Jazzy, and
+// only rclcpp::QoS on Lyrical.
+template <typename SubscriberT>
+void subscribe_with_qos(
+  SubscriberT & subscriber, rclcpp::Node * node, const std::string & topic, const rclcpp::QoS & qos)
+{
+  auto accepts_qos = [](auto & s) -> decltype(s.subscribe(node, topic, qos)) {};
+  if constexpr (std::is_invocable_v<decltype(accepts_qos), SubscriberT &>) {
+    subscriber.subscribe(node, topic, qos);
+  } else {
+    subscriber.subscribe(node, topic, qos.get_rmw_qos_profile());
+  }
+}
+}  // namespace
 
 ContinentalSRR520HwInterfaceWrapper::ContinentalSRR520HwInterfaceWrapper(
   rclcpp::Node * const parent_node,
@@ -56,8 +74,8 @@ void ContinentalSRR520HwInterfaceWrapper::sensor_interface_start()
   }
 
   if (Status::OK == status_) {
-    odometry_sub_.subscribe(parent_node_, "odometry_input");
-    acceleration_sub_.subscribe(parent_node_, "acceleration_input");
+    subscribe_with_qos(odometry_sub_, parent_node_, "odometry_input", rclcpp::QoS{10});
+    subscribe_with_qos(acceleration_sub_, parent_node_, "acceleration_input", rclcpp::QoS{10});
 
     sync_ptr_ =
       std::make_shared<ExactTimeSync>(ExactTimeSyncPolicy(10), odometry_sub_, acceleration_sub_);

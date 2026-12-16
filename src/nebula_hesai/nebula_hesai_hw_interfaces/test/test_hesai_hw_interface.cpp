@@ -120,6 +120,7 @@ public:
   uint16_t get_tcp_port() const { return tcp_port_; }
   uint16_t get_http_port() const { return http_port_; }
 
+  void inject_bad_magic_once() { bad_magic_once_ = true; }
   void inject_oversized_length_once() { oversized_length_once_ = true; }
 
 private:
@@ -191,6 +192,10 @@ private:
         std::copy(response_payload.begin(), response_payload.end(), response.begin() + 8);
       }
 
+      if (bad_magic_once_.exchange(false)) {
+        response[0] = static_cast<uint8_t>(~nebula::drivers::g_ptc_command_header_high);
+      }
+
       if (oversized_length_once_.exchange(false)) {
         response.resize(8);
         response[4] = 0x10;  // 256 MiB
@@ -225,6 +230,7 @@ private:
   uint16_t tcp_port_;
   uint16_t http_port_;
   std::atomic_bool running_;
+  std::atomic_bool bad_magic_once_{false};
   std::atomic_bool oversized_length_once_{false};
   std::thread tcp_thread_;
   std::thread http_thread_;
@@ -506,6 +512,23 @@ TEST_F(TestHesaiHwInterface, TestCheckAndSetLidarRange)
   MockHesaiCalibration calib;
   // This will call the getter, calculate FoV, and then call set_lidar_range
   EXPECT_EQ(hw_interface_->check_and_set_lidar_range(calib), nebula::Status::OK);
+}
+
+TEST_F(TestHesaiHwInterface, TestBadMagicReturnsInvalidHeader)
+{
+  mock_sensor_->inject_bad_magic_once();
+
+  std::string error;
+  try {
+    (void)hw_interface_->get_lidar_calibration_string();
+  } catch (const std::runtime_error & e) {
+    error = e.what();
+  }
+  EXPECT_NE(error.find("Invalid header"), std::string::npos) << error;
+  EXPECT_EQ(error.find("Timeout"), std::string::npos) << error;
+
+  // The socket was reset, so the next command reconnects and succeeds
+  EXPECT_EQ(hw_interface_->get_lidar_calibration_string(), "mock_calibration_data");
 }
 
 TEST_F(TestHesaiHwInterface, TestOversizedLengthReturnsPayloadTooLarge)
