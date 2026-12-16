@@ -180,6 +180,13 @@ TEST_P(PacketToCloudTest, GeneratedPacketsPublishAllCloudFormatsThroughRosOrPass
   auto probe = std::make_shared<rclcpp::Node>("packet_probe", ns);
   auto publisher = probe->create_publisher<nebula_msgs::msg::NebulaPackets>(
     "seyond_packets", rclcpp::SensorDataQoS());
+  nebula_msgs::msg::NebulaPackets::SharedPtr recorded;
+  auto recording = live ? probe->create_subscription<nebula_msgs::msg::NebulaPackets>(
+                            "seyond_packets", rclcpp::SensorDataQoS(),
+                            [&](nebula_msgs::msg::NebulaPackets::SharedPtr message) {
+                              recorded = std::move(message);
+                            })
+                        : nullptr;
   std::vector<sensor_msgs::msg::PointCloud2::SharedPtr> clouds(3);
   std::vector<rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr> subscriptions;
   const std::vector<std::string> topics{"seyond_points", "aw_points", "aw_points_ex"};
@@ -224,7 +231,8 @@ TEST_P(PacketToCloudTest, GeneratedPacketsPublishAllCloudFormatsThroughRosOrPass
     ASSERT_GE(sender.get(), 0);
   }
   while (std::chrono::steady_clock::now() < deadline &&
-         (!clouds[0] || !clouds[1] || !clouds[2] || !healthy_with_ignored_messages)) {
+         (!clouds[0] || !clouds[1] || !clouds[2] || !healthy_with_ignored_messages ||
+          (live && !recorded))) {
     if (live) {
       ASSERT_EQ(
         sendto(
@@ -243,6 +251,14 @@ TEST_P(PacketToCloudTest, GeneratedPacketsPublishAllCloudFormatsThroughRosOrPass
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
   ASSERT_TRUE(healthy_with_ignored_messages);
+  if (live) {
+    ASSERT_TRUE(recorded);
+    EXPECT_EQ(recorded->header.frame_id, "test_lidar");
+    ASSERT_FALSE(recorded->packets.empty());
+    EXPECT_EQ(recorded->header.stamp, recorded->packets.front().stamp);
+    EXPECT_GT(recorded->header.stamp.sec, 0);
+    EXPECT_EQ(recorded->packets.back().data, packet.data);
+  }
   for (const auto & cloud : clouds) {
     ASSERT_TRUE(cloud);
     EXPECT_EQ(cloud->header.frame_id, "test_lidar");
@@ -368,4 +384,75 @@ INSTANTIATE_TEST_SUITE_P(
   ::testing::Combine(
     ::testing::Values("FalconK", "RobinW", "RobinE1X", "HummingbirdD1"), ::testing::Values(1, 2, 3),
     ::testing::Values(false)));
+
+class PacketDiagnosticsTest
+: public ::testing::TestWithParam<std::tuple<int, int, int, std::string>>
+{
+protected:
+  void SetUp() override { rclcpp::init(0, nullptr); }
+  void TearDown() override { rclcpp::shutdown(); }
+};
+
+TEST_P(PacketDiagnosticsTest, ReportsWireStatusAndReturnsToHealthyAfterFaultClears)
+{
+  const auto [sync, lidar, level, message] = GetParam();
+  const auto ns = "/seyond_diagnostics_" + std::to_string(getpid());
+  rclcpp::NodeOptions options;
+  options.arguments({"--ros-args", "-r", "__ns:=" + ns});
+  options.append_parameter_override("launch_hw", false);
+  options.append_parameter_override("setup_sensor", false);
+  options.append_parameter_override("sensor_model", "FalconK");
+  options.append_parameter_override("time_sync", "PTP");
+  options.append_parameter_override("diagnostic_updater.period", 0.02);
+  auto wrapper = std::make_shared<nebula::ros::SeyondRosWrapper>(options);
+  auto probe = std::make_shared<rclcpp::Node>("diagnostic_probe", ns);
+  auto publisher = probe->create_publisher<nebula_msgs::msg::NebulaPackets>(
+    "seyond_packets", rclcpp::SensorDataQoS());
+  diagnostic_msgs::msg::DiagnosticStatus observed;
+  auto subscription = probe->create_subscription<diagnostic_msgs::msg::DiagnosticArray>(
+    "/diagnostics", 10, [&](const diagnostic_msgs::msg::DiagnosticArray & array) {
+      for (const auto & status : array.status) {
+        if (status.name == ns + "/seyond_ros_wrapper: seyond_packets") observed = status;
+      }
+    });
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(wrapper->get_node_base_interface());
+  executor.add_node(probe);
+  auto packets = make_packets("FalconK", 1);
+  const bool malformed = message == "Malformed or unsupported packets received";
+  auto set_status = [&](int timestamp_sync, int lidar_status) {
+    auto & data = packets.packets.front().data;
+    auto * header = reinterpret_cast<SeyondFalconDataPacket *>(data.data());
+    header->common.timestamp_sync_type = timestamp_sync;
+    header->common.lidar_status = lidar_status;
+    header->common.checksum = nebula::drivers::seyond_packet_checksum(data.data(), data.size());
+  };
+  auto await_status = [&](int expected_level, const std::string & expected_message) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (std::chrono::steady_clock::now() < deadline) {
+      publisher->publish(packets);
+      if (malformed && expected_level != 0) {
+        auto invalid = packets;
+        invalid.packets.front().data.resize(3);
+        publisher->publish(invalid);
+      }
+      executor.spin_some();
+      if (observed.level == expected_level && observed.message == expected_message) return true;
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return false;
+  };
+  set_status(sync, lidar);
+  ASSERT_TRUE(await_status(level, message)) << observed.name << ": " << observed.message;
+  set_status(7, 0);
+  EXPECT_TRUE(await_status(0, "receiving data packets")) << observed.message;
+}
+
+INSTANTIATE_TEST_SUITE_P(
+  WireStates, PacketDiagnosticsTest,
+  ::testing::Values(
+    std::make_tuple(6, 0, 1, "PTP initializing"), std::make_tuple(8, 0, 1, "PTP unlocked"),
+    std::make_tuple(14, 0, 1, "PTP lost"), std::make_tuple(0, 0, 1, "PTP not active"),
+    std::make_tuple(7, 3, 2, "LiDAR reports failed status"),
+    std::make_tuple(7, 0, 1, "Malformed or unsupported packets received")));
 }  // namespace

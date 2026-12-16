@@ -65,7 +65,8 @@ if(BUILD_TESTING)
   ament_lint_auto_find_test_dependencies()
 
   ament_add_gtest(test_seyond_ros_wrapper tests/test_seyond_ros_wrapper.cpp)
-  target_link_libraries(test_seyond_ros_wrapper seyond_ros_wrapper)
+  target_link_libraries(test_seyond_ros_wrapper seyond_ros_wrapper
+    nebula_core_hw_interfaces::nebula_core_hw_interfaces)
   ament_add_gtest(test_seyond_packet_to_cloud tests/test_packet_to_cloud.cpp TIMEOUT 90)
   target_link_libraries(test_seyond_packet_to_cloud seyond_ros_wrapper
     nebula_core_hw_interfaces::nebula_core_hw_interfaces)
