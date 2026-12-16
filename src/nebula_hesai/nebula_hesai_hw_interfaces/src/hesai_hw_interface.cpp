@@ -10,7 +10,9 @@
 #include "nebula_hesai_common/hesai_status.hpp"
 #include "nebula_hesai_hw_interfaces/hesai_cmd_response.hpp"
 
+#include <algorithm>
 #include <cassert>
+#include <chrono>
 #include <cstddef>
 #include <iostream>
 #include <memory>
@@ -23,7 +25,6 @@
 // #define WITH_DEBUG_STDOUT_HESAI_HW_INTERFACE
 
 #ifdef WITH_DEBUG_STDOUT_HESAI_HW_INTERFACE
-#include <chrono>
 #include <ctime>
 #endif
 
@@ -39,6 +40,13 @@ using nlohmann::json;
 
 namespace
 {
+// The payload receive loop stops after g_ptc_max_empty_reads polls of g_ptc_poll_interval each
+// when the sensor is silent. Because the empty-read counter is not incremented while data arrives,
+// g_ptc_payload_deadline additionally bounds a payload that trickles in slowly.
+constexpr int g_ptc_max_empty_reads = 100;
+constexpr std::chrono::milliseconds g_ptc_poll_interval{10};
+constexpr std::chrono::milliseconds g_ptc_payload_deadline{3000};
+
 uint8_t effective_sensor_ptp_profile(const HesaiSensorConfiguration & config)
 {
   auto desired_profile = static_cast<uint8_t>(config.ptp_profile);
@@ -179,9 +187,21 @@ HesaiHwInterface::ptc_cmd_result_t HesaiHwInterface::send_receive(
     std::vector<uint8_t> recv_buf;
     bytes_received = 0;
     retry_count = 0;
-    while (bytes_received < payload_len && retry_count < 100) {  // 1000ms timeout approx
+    const auto payload_deadline = std::chrono::steady_clock::now() + g_ptc_payload_deadline;
+    const auto payload_remaining = [&payload_deadline]() {
+      const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
+        payload_deadline - std::chrono::steady_clock::now());
+      return std::max(left, std::chrono::milliseconds::zero());
+    };
+    while (bytes_received < payload_len && retry_count < g_ptc_max_empty_reads) {
+      const auto left = payload_remaining();
+      if (left.count() <= 0) {
+        break;
+      }
+
+      // A receive timeout of zero would block, hence the check above
       std::vector<uint8_t> chunk =
-        tcp_socket_->receive(payload_len - bytes_received, std::chrono::milliseconds(10));
+        tcp_socket_->receive(payload_len - bytes_received, std::min(g_ptc_poll_interval, left));
       if (chunk.empty()) {
         retry_count++;
         continue;
@@ -190,10 +210,12 @@ HesaiHwInterface::ptc_cmd_result_t HesaiHwInterface::send_receive(
       bytes_received += chunk.size();
     }
 
-    // Check payload completeness?
+    // Check payload completeness
     if (bytes_received < payload_len) {
       tcp_socket_.reset();
-      return ptc_error_t{g_tcp_error_incomplete_response, 0};
+      return ptc_error_t{
+        payload_remaining().count() <= 0 ? g_tcp_error_timeout : g_tcp_error_incomplete_response,
+        0};
     }
 
     if (!error_code.ok()) {

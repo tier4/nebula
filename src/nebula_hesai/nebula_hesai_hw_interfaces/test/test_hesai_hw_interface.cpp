@@ -120,6 +120,9 @@ public:
   uint16_t get_tcp_port() const { return tcp_port_; }
   uint16_t get_http_port() const { return http_port_; }
 
+  void inject_stall_payload_once() { stall_payload_once_ = true; }
+  void inject_trickle_payload_once() { trickle_payload_once_ = true; }
+
 private:
   void handle_tcp_client(int client)
   {
@@ -189,6 +192,25 @@ private:
         std::copy(response_payload.begin(), response_payload.end(), response.begin() + 8);
       }
 
+      if (stall_payload_once_.exchange(false)) {
+        // Announce 100 bytes of payload, send only 50, then stop
+        response.resize(8 + 100, 0);
+        response[4] = response[5] = response[6] = 0;
+        response[7] = 100;
+        send(client, response.data(), 8 + 50, MSG_NOSIGNAL);
+        continue;
+      }
+
+      if (trickle_payload_once_.exchange(false)) {
+        // Send header immediately, then trickle 1 byte every 5 ms so empty-read limit is never hit
+        send(client, response.data(), 8, MSG_NOSIGNAL);
+        for (size_t i = 8; i < response.size(); ++i) {
+          if (!running_ || send(client, &response[i], 1, MSG_NOSIGNAL) != 1) break;
+          std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        continue;
+      }
+
       send(client, response.data(), response.size(), 0);
     }
   }
@@ -217,6 +239,8 @@ private:
   uint16_t tcp_port_;
   uint16_t http_port_;
   std::atomic_bool running_;
+  std::atomic_bool stall_payload_once_{false};
+  std::atomic_bool trickle_payload_once_{false};
   std::thread tcp_thread_;
   std::thread http_thread_;
 };
@@ -497,6 +521,42 @@ TEST_F(TestHesaiHwInterface, TestCheckAndSetLidarRange)
   MockHesaiCalibration calib;
   // This will call the getter, calculate FoV, and then call set_lidar_range
   EXPECT_EQ(hw_interface_->check_and_set_lidar_range(calib), nebula::Status::OK);
+}
+
+TEST_F(TestHesaiHwInterface, TestStalledPayloadReturnsIncompleteResponse)
+{
+  mock_sensor_->inject_stall_payload_once();
+
+  std::string error;
+  try {
+    (void)hw_interface_->get_lidar_calibration_string();
+  } catch (const std::runtime_error & e) {
+    error = e.what();
+  }
+  EXPECT_NE(error.find("Incomplete response"), std::string::npos) << error;
+  EXPECT_EQ(error.find("Timeout"), std::string::npos) << error;
+
+  // The socket was reset, so the next command reconnects and succeeds
+  EXPECT_EQ(hw_interface_->get_lidar_calibration_string(), "mock_calibration_data");
+}
+
+TEST_F(TestHesaiHwInterface, TestTrickledPayloadReturnsTimeout)
+{
+  // Inventory response is ~2 kB; at 1 byte per 5 ms the empty-read limit is never hit and only the
+  // payload deadline terminates the transaction.
+  mock_sensor_->inject_trickle_payload_once();
+
+  std::string error;
+  try {
+    (void)hw_interface_->get_inventory();
+  } catch (const std::runtime_error & e) {
+    error = e.what();
+  }
+  EXPECT_NE(error.find("Timeout"), std::string::npos) << error;
+  EXPECT_EQ(error.find("Incomplete response"), std::string::npos) << error;
+
+  // The socket was reset, so the next command reconnects and succeeds
+  EXPECT_EQ(hw_interface_->get_lidar_calibration_string(), "mock_calibration_data");
 }
 
 int main(int argc, char * argv[])
