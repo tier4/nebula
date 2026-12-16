@@ -120,7 +120,7 @@ void HesaiHwInterfaceWrapper::configure_sensor()
   const int attempts = retry_hw_ ? g_hw_config_max_attempts : 1;
   const bool configured = retry_on_exception(
     attempts, g_hw_retry_delay, [this]() { hw_interface_->check_and_set_config(); },
-    [this, attempts](int attempt, int, const std::exception & e) {
+    [this, attempts](int attempt, const std::exception & e) {
       RCLCPP_ERROR_STREAM(
         logger_,
         "Could not configure sensor (attempt " << attempt << "/" << attempts << "): " << e.what());
@@ -142,7 +142,7 @@ void HesaiHwInterfaceWrapper::configure_lidar_range(
     [this, &calibration]() {
       static_cast<void>(hw_interface_->check_and_set_lidar_range(calibration));
     },
-    [this, attempts](int attempt, int, const std::exception & e) {
+    [this, attempts](int attempt, const std::exception & e) {
       RCLCPP_ERROR_STREAM(
         logger_,
         "Could not set sensor FoV (attempt " << attempt << "/" << attempts << "): " << e.what());

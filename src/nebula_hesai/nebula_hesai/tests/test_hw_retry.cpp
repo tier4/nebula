@@ -53,7 +53,7 @@ TEST(TestHwRetry, FirstAttemptSucceedsWithoutWaiting)
 
   const bool succeeded = retry_on_exception(
     5, 500ms, [&]() { operation(); },
-    [&](int attempt, int, const std::exception &) { failed_attempts.push_back(attempt); },
+    [&](int attempt, const std::exception &) { failed_attempts.push_back(attempt); },
     [&](std::chrono::milliseconds delay) { sleeps.push_back(delay); });
 
   EXPECT_TRUE(succeeded);
@@ -70,7 +70,7 @@ TEST(TestHwRetry, RetriesAfterAFailureWithTheGivenDelay)
 
   const bool succeeded = retry_on_exception(
     5, 500ms, [&]() { operation(); },
-    [&](int attempt, int, const std::exception &) { failed_attempts.push_back(attempt); },
+    [&](int attempt, const std::exception &) { failed_attempts.push_back(attempt); },
     [&](std::chrono::milliseconds delay) { sleeps.push_back(delay); });
 
   EXPECT_TRUE(succeeded);
@@ -84,14 +84,12 @@ TEST(TestHwRetry, GivesUpAfterMaxAttemptsWithOneWaitBetweenEachPair)
   FlakyOperation operation{10};
   std::vector<std::chrono::milliseconds> sleeps;
   std::vector<int> failed_attempts;
-  std::vector<int> reported_max_attempts;
   std::vector<std::string> reported_messages;
 
   const bool succeeded = retry_on_exception(
     5, 500ms, [&]() { operation(); },
-    [&](int attempt, int max_attempts, const std::exception & e) {
+    [&](int attempt, const std::exception & e) {
       failed_attempts.push_back(attempt);
-      reported_max_attempts.push_back(max_attempts);
       reported_messages.push_back(e.what());
     },
     [&](std::chrono::milliseconds delay) { sleeps.push_back(delay); });
@@ -99,7 +97,6 @@ TEST(TestHwRetry, GivesUpAfterMaxAttemptsWithOneWaitBetweenEachPair)
   EXPECT_FALSE(succeeded);
   EXPECT_EQ(operation.calls, 5);
   EXPECT_EQ(failed_attempts, (std::vector<int>{1, 2, 3, 4, 5}));
-  EXPECT_EQ(reported_max_attempts, (std::vector<int>(5, 5)));
   EXPECT_EQ(reported_messages, (std::vector<std::string>(5, "PTC Error: Timeout")));
   // Four waits for five attempts. A wait after the last attempt would make it five.
   EXPECT_EQ(sleeps, (std::vector<std::chrono::milliseconds>(4, 500ms)));
@@ -113,7 +110,7 @@ TEST(TestHwRetry, SingleAttemptNeverWaits)
 
   const bool succeeded = retry_on_exception(
     1, 8000ms, [&]() { operation(); },
-    [&](int, int, const std::exception &) { ++failures_reported; },
+    [&](int, const std::exception &) { ++failures_reported; },
     [&](std::chrono::milliseconds delay) { sleeps.push_back(delay); });
 
   EXPECT_FALSE(succeeded);

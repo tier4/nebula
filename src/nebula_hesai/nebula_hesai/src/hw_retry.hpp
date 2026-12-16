@@ -33,8 +33,8 @@ inline void sleep_for_delay(std::chrono::milliseconds delay)
 /// @param delay Passed to @p sleep between two consecutive attempts. There is no wait after the
 /// last attempt.
 /// @param operation Callable taking no arguments. Throwing a std::exception counts as a failure.
-/// @param on_failure Called as `on_failure(attempt, max_attempts, exception)` after each failed
-/// attempt, with `attempt` counting from 1.
+/// @param on_failure Called as `on_failure(attempt, exception)` after each failed attempt, with
+/// `attempt` counting from 1.
 /// @param sleep Called with @p delay to wait between attempts. Tests inject a fake to avoid timing.
 /// @return true if an attempt returned normally, false if every attempt threw.
 template <typename Operation, typename OnFailure>
@@ -48,7 +48,7 @@ bool retry_on_exception(
       operation();
       return true;
     } catch (const std::exception & e) {
-      on_failure(attempt, max_attempts, e);
+      on_failure(attempt, e);
     }
     if (attempt < max_attempts) {
       sleep(delay);
