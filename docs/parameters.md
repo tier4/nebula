@@ -65,7 +65,7 @@ The name of the CAN interface the sensor is connected to. Find available interfa
 
 #### `filters`
 
-A string expressing the filters used to accept/reject arriving CAN frames. See [man candump](https://manpages.ubuntu.com/manpages/jammy/man1/candump.1.html) for syntax information.
+A string expressing the filters used to accept/reject arriving CAN frames. See [man candump](https://manpages.debian.org/bookworm/can-utils/candump.1.en.html) for syntax information.
 You can install `candump` via `apt install can-utils`.
 
 ## ROS-Specific Settings
