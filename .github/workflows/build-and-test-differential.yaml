@@ -106,8 +106,12 @@ jobs:
         uses: codecov/codecov-action@v5.5.5
         with:
           files: ${{ steps.test.outputs.coverage-report-files }}
+          # Upload only colcon's reports; rediscovered gcov files otherwise mix
+          # source/install copies and change coverage for unchanged packages.
+          disable_search: true
+          plugins: noop
           use_oidc: true
-          fail_ci_if_error: false
+          fail_ci_if_error: true
           verbose: true
           flags: ${{ steps.determine-flags.outputs.flags }}
 
