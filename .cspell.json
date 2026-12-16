@@ -73,6 +73,7 @@
     "RCPPUTILS",
     "rdpcap",
     "robine",
+    "robinw",
     "rosbag",
     "rosbags",
     "rviz",
@@ -99,7 +100,6 @@
     "XTM",
     "yukkysaito",
     "Zensical",
-    "zensical",
-    "robinw"
+    "zensical"
   ]
 }
