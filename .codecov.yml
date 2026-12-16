@@ -33,7 +33,7 @@ flag_management:
         - src/nebula_continental/continental_srvs
     - name: nebula
       paths:
-        - src/nebula
+        - src/nebula/**
     - name: nebula_continental
       paths:
         - src/nebula_continental
@@ -73,6 +73,9 @@ flag_management:
     - name: nebula_msgs
       paths:
         - src/nebula_core/nebula_msgs
+    - name: nebula_py
+      paths:
+        - src/nebula_py/**
     - name: nebula_robosense
       paths:
         - src/nebula_robosense/nebula_robosense
@@ -85,6 +88,18 @@ flag_management:
     - name: nebula_robosense_hw_interfaces
       paths:
         - src/nebula_robosense/nebula_robosense_hw_interfaces
+    - name: nebula_seyond
+      paths:
+        - src/nebula_seyond/nebula_seyond/**
+    - name: nebula_seyond_common
+      paths:
+        - src/nebula_seyond/nebula_seyond_common/**
+    - name: nebula_seyond_decoders
+      paths:
+        - src/nebula_seyond/nebula_seyond_decoders/**
+    - name: nebula_seyond_hw_interfaces
+      paths:
+        - src/nebula_seyond/nebula_seyond_hw_interfaces/**
     - name: nebula_velodyne
       paths:
         - src/nebula_velodyne/nebula_velodyne
