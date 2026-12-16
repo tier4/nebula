@@ -12,10 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <nebula_core_hw_interfaces/connections/socket_utils.hpp>
 #include <nebula_seyond/seyond_ros_wrapper.hpp>
 #include <rclcpp/rclcpp.hpp>
 
+#include <arpa/inet.h>
 #include <gtest/gtest.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 #include <chrono>
@@ -76,6 +79,46 @@ TEST_P(SeyondRosWrapperTest, RejectsInvalidDiagnosticIntervalsEvenWithoutHardwar
     auto settings = options();
     settings.append_parameter_override("diag_span", span);
     EXPECT_THROW(std::make_shared<nebula::ros::SeyondRosWrapper>(settings), std::invalid_argument);
+  }
+}
+
+TEST_P(SeyondRosWrapperTest, RejectsInvalidWireSettingsAtStartup)
+{
+  for (const auto & parameter :
+       {rclcpp::Parameter("sensor_model", "not_a_sensor"),
+        rclcpp::Parameter("return_mode", "not_a_return_mode"), rclcpp::Parameter("udp_port", 0),
+        rclcpp::Parameter("udp_port", 65536), rclcpp::Parameter("udp_source_port", -1),
+        rclcpp::Parameter("udp_status_port", 65536), rclcpp::Parameter("udp_message_port", -1),
+        rclcpp::Parameter("calibration_file", "/does/not/exist/seyond-calibration.bin")}) {
+    auto settings = options();
+    settings.append_parameter_override(parameter.get_name(), parameter.get_parameter_value());
+    EXPECT_THROW(std::make_shared<nebula::ros::SeyondRosWrapper>(settings), std::exception)
+      << parameter.get_name();
+  }
+}
+
+TEST_P(SeyondRosWrapperTest, ReportsUdpBindFailureAtStartup)
+{
+  nebula::drivers::connections::SockFd reservation{socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0)};
+  ASSERT_GE(reservation.get(), 0);
+  sockaddr_in endpoint{};
+  endpoint.sin_family = AF_INET;
+  endpoint.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  ASSERT_EQ(bind(reservation.get(), reinterpret_cast<sockaddr *>(&endpoint), sizeof(endpoint)), 0);
+  socklen_t size = sizeof(endpoint);
+  ASSERT_EQ(getsockname(reservation.get(), reinterpret_cast<sockaddr *>(&endpoint), &size), 0);
+  auto settings = options();
+  settings.append_parameter_override("launch_hw", true);
+  settings.append_parameter_override("host_ip", "127.0.0.1");
+  settings.append_parameter_override("sensor_ip", "127.0.0.1");
+  settings.append_parameter_override("udp_port", static_cast<int>(ntohs(endpoint.sin_port)));
+  try {
+    auto node = std::make_shared<nebula::ros::SeyondRosWrapper>(settings);
+    FAIL() << "An exclusively bound UDP port must reject the receiver";
+  } catch (const std::runtime_error & error) {
+    EXPECT_NE(
+      std::string(error.what()).find("Failed to start Seyond hardware interface"),
+      std::string::npos);
   }
 }
 

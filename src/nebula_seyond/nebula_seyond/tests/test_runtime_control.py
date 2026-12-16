@@ -18,12 +18,15 @@ import os
 from pathlib import Path
 import socket
 import socketserver
+import struct
 import subprocess
 import threading
 import time
 
 from ament_index_python.packages import get_package_prefix
 from diagnostic_msgs.msg import DiagnosticArray
+from nebula_msgs.msg import NebulaPackets
+import pytest
 from rcl_interfaces.srv import GetParameters
 from rcl_interfaces.srv import SetParametersAtomically
 import rclpy
@@ -43,24 +46,50 @@ D1_PACKET = bytes.fromhex(
 )
 
 
-def test_active_runtime_control_and_partial_failure(tmp_path):
+@pytest.mark.parametrize("fetch_calibration", [False, True])
+def test_active_runtime_control_and_partial_failure(tmp_path, fetch_calibration):
     """Real node/control sockets: validate, apply, and fail closed after partial writes."""
     pid = os.getpid()
-    sensor_ip = f"127.{(pid >> 16) & 255}.{(pid >> 8) & 255}.{pid & 255}"
-    namespace = f"/seyond_runtime_{pid}"
+    endpoint_id = 2 * pid + int(fetch_calibration)
+    sensor_ip = f"127.{(endpoint_id >> 16) & 255}.{(endpoint_id >> 8) & 255}.{endpoint_id & 255}"
+    namespace = f"/seyond_runtime_{endpoint_id}"
     requests = []
     lock = threading.Lock()
     fail_time_sync = threading.Event()
+    fail_monitor = threading.Event()
+    partial_monitor = threading.Event()
+    block_monitor = threading.Event()
+    monitor_blocked = threading.Event()
+    release_monitor = threading.Event()
+    block_restart = threading.Event()
+    restart_blockers = []
 
     class HttpHandler(BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802
             with lock:
                 requests.append(self.path)
+            if self.path == "/command/?get_return_mode" and block_monitor.is_set():
+                monitor_blocked.set()
+                release_monitor.wait(timeout=2)
+            if self.path.startswith("/command/?get_") and (
+                fail_monitor.is_set()
+                or (partial_monitor.is_set() and self.path == "/command/?get_return_mode")
+            ):
+                self.send_response(503)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             body = b"OK"
             if self.path == "/command/?get_v_angle_offset":
                 body = b"0"
             elif self.path == "/command/?get_anglehv_table":
-                body = bytes(32)  # Nonempty invalid data must not suppress local fallback.
+                # Invalid fetched data must not suppress local fallback; valid
+                # fetched data must be saved when the configured file is absent.
+                body = bytes(10 + 192 * 256 * 4 if fetch_calibration else 32)
+                if block_restart.is_set():
+                    blocker = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                    blocker.bind(("127.0.0.1", port))
+                    restart_blockers.append(blocker)
             elif self.path == "/command/?get_udp_ports_ip":
                 body = f"{port},0,0,127.0.0.1".encode()
             self.send_response(200)
@@ -88,6 +117,9 @@ def test_active_runtime_control_and_partial_failure(tmp_path):
             else:
                 self.wfile.write(b"OK\n\n")
 
+    class TcpServer(socketserver.ThreadingTCPServer):
+        allow_reuse_address = True
+
     def recorded():
         with lock:
             return list(requests)
@@ -97,7 +129,7 @@ def test_active_runtime_control_and_partial_failure(tmp_path):
         reservation.bind(("127.0.0.1", 0))
         port = reservation.getsockname()[1]
         http = ThreadingHTTPServer((sensor_ip, 8010), HttpHandler)
-        tcp = socketserver.ThreadingTCPServer((sensor_ip, 8002), TcpHandler)
+        tcp = TcpServer((sensor_ip, 8002), TcpHandler)
         http.daemon_threads = tcp.daemon_threads = True
         workers = [threading.Thread(target=server.serve_forever) for server in (http, tcp)]
         for worker in workers:
@@ -112,7 +144,8 @@ def test_active_runtime_control_and_partial_failure(tmp_path):
         )
         arguments = [str(executable), "--ros-args", "-r", f"__ns:={namespace}"]
         calibration = tmp_path / "valid-local-calibration.bin"
-        calibration.write_bytes(bytes(10 + 192 * 256 * 4))
+        if not fetch_calibration:
+            calibration.write_bytes(bytes(10 + 192 * 256 * 4))
         for name, value in {
             "sensor_model": "HummingbirdD1",
             "sensor_ip": sensor_ip,
@@ -121,7 +154,8 @@ def test_active_runtime_control_and_partial_failure(tmp_path):
             "udp_port": port,
             "udp_message_port": 0,
             "udp_status_port": 0,
-            "diag_span": 1000,
+            "diag_span": 100,
+            "diagnostic_updater.period": 0.05,
             "calibration_file": str(calibration),
             "recovery_timeout": 1.0,
         }.items():
@@ -131,6 +165,20 @@ def test_active_runtime_control_and_partial_failure(tmp_path):
         traffic_stop = threading.Event()
         malformed = threading.Event()
         try:
+            if fetch_calibration:
+                fail_time_sync.set()
+                failed_start = subprocess.run(
+                    [*arguments, "-p", "retry_hw:=false"],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    timeout=5,
+                )
+                assert failed_start.returncode != 0
+                assert "Failed to configure Seyond sensor after 1 attempt(s)" in failed_start.stdout
+                fail_time_sync.clear()
+                with lock:
+                    requests.clear()
             with (tmp_path / "node.log").open("w") as log:
                 process = subprocess.Popen(arguments, stdout=log, stderr=subprocess.STDOUT)
                 service = f"{namespace}/seyond_ros_wrapper"
@@ -142,6 +190,19 @@ def test_active_runtime_control_and_partial_failure(tmp_path):
                 assert setter.wait_for_service(timeout_sec=10)
                 assert getter.wait_for_service(timeout_sec=10)
                 assert recovery.wait_for_service(timeout_sec=10)
+                reservation.close()  # The live receiver now owns the reserved endpoint.
+                assert calibration.is_file()
+                if fetch_calibration:
+                    saved = calibration.read_bytes()
+                    assert saved[:12] == b"SEYOND_CALIB"
+                    assert struct.unpack_from("=IdIII", saved, 12) == (
+                        1,
+                        0.0,
+                        10 + 192 * 256 * 4,
+                        0,
+                        0,
+                    )
+                    assert saved[36:] == bytes(10 + 192 * 256 * 4)
                 clouds = []
                 subscription = probe.create_subscription(
                     PointCloud2,
@@ -149,16 +210,57 @@ def test_active_runtime_control_and_partial_failure(tmp_path):
                     clouds.append,
                     qos_profile_sensor_data,
                 )
+                recordings = []
+                recording_subscription = probe.create_subscription(
+                    NebulaPackets,
+                    f"{namespace}/seyond_packets",
+                    recordings.append,
+                    qos_profile_sensor_data,
+                )
                 diagnostics = []
+                monitor_diagnostics = {}
 
                 def diagnostic(message):
                     for status in message.status:
                         if namespace in status.name and status.name.endswith("seyond_packets"):
                             diagnostics[:] = [status]
+                        elif namespace in status.name:
+                            monitor_diagnostics[status.name.rsplit(": ", 1)[-1]] = status
 
                 diagnostic_subscription = probe.create_subscription(
                     DiagnosticArray, "/diagnostics", diagnostic, 10
                 )
+
+                def await_monitor(name, expected_level, expected_message):
+                    monitor_diagnostics.pop(name, None)
+                    deadline = time.monotonic() + 5
+                    while time.monotonic() < deadline:
+                        executor.spin_once(timeout_sec=0.02)
+                        status = monitor_diagnostics.get(name)
+                        if status is not None:
+                            level = status.level
+                            level = level[0] if isinstance(level, bytes) else int(level)
+                            if level == expected_level and status.message == expected_message:
+                                return status
+                    raise AssertionError(f"Missing {name}: {monitor_diagnostics}")
+
+                await_monitor("seyond_connection", 0, "sensor reachable")
+                partial_monitor.set()
+                partial = await_monitor("seyond_configuration", 1, "partial diagnostics")
+                assert any("return_mode" in value.value for value in partial.values)
+                partial_monitor.clear()
+                await_monitor("seyond_configuration", 0, "configuration fetched")
+                fail_monitor.set()
+                await_monitor("seyond_connection", 2, "sensor unreachable")
+                await_monitor("seyond_configuration", 1, "using cached data")
+                fail_monitor.clear()
+                await_monitor("seyond_connection", 0, "sensor reachable")
+                block_monitor.set()
+                assert monitor_blocked.wait(timeout=2)
+                await_monitor("seyond_connection", 3, "diagnostics stale")
+                release_monitor.set()
+                block_monitor.clear()
+                await_monitor("seyond_connection", 0, "sensor reachable")
 
                 def change(settings):
                     request = SetParametersAtomically.Request()
@@ -212,6 +314,17 @@ def test_active_runtime_control_and_partial_failure(tmp_path):
                 timeout = recover()
                 assert not timeout.success and "deadline" in timeout.message
                 assert not change({"frame_id": "still_paused"}).successful
+                block_restart.set()
+                try:
+                    restart_failure = recover()
+                    assert not restart_failure.success
+                    assert "UDP receiver restart failed" in restart_failure.message
+                    assert not change({"frame_id": "must_remain_paused"}).successful
+                finally:
+                    block_restart.clear()
+                    for blocker in restart_blockers:
+                        blocker.close()
+                    restart_blockers.clear()
 
                 def traffic():
                     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
@@ -256,12 +369,33 @@ def test_active_runtime_control_and_partial_failure(tmp_path):
                 malformed.set()
                 status = await_diagnostic(2)
                 assert "malformed" in status.message
+                recordings.clear()
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as burst:
+                    burst.bind((sensor_ip, 0))
+                    for index in range(600):
+                        burst.sendto(b"bad", ("127.0.0.1", port))
+                        if index % 10 == 0:
+                            time.sleep(0.001)
+                deadline = time.monotonic() + 3
+                while time.monotonic() < deadline and not any(
+                    len(batch.packets) == 512 for batch in recordings
+                ):
+                    executor.spin_once(timeout_sec=0.02)
+                bounded = [batch for batch in recordings if len(batch.packets) == 512]
+                assert bounded, "Malformed traffic must flush at the recording buffer limit"
+                assert all(bytes(packet.data) == b"bad" for packet in bounded[-1].packets)
+                assert bounded[-1].header.frame_id == "recovered"
+                assert bounded[-1].header.stamp == bounded[-1].packets[0].stamp
                 malformed.clear()
                 diagnostics.clear()
                 await_diagnostic(0)  # Historical errors must not latch a healthy stream off.
                 probe.destroy_subscription(subscription)
+                probe.destroy_subscription(recording_subscription)
                 probe.destroy_subscription(diagnostic_subscription)
         finally:
+            release_monitor.set()
+            for blocker in restart_blockers:
+                blocker.close()
             traffic_stop.set()
             if sender_thread is not None:
                 sender_thread.join(timeout=2)
