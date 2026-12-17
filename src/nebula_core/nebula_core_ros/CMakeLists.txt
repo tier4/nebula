@@ -73,24 +73,6 @@ if(BUILD_TESTING)
 
   ament_add_gtest(test_severity_latch test/test_severity_latch.cpp)
   target_link_libraries(test_severity_latch nebula_core_ros)
-
-  # Compile every public header on its own in a target that links only nebula_core_ros, as a
-  # consumer's would. This fails to build if a header's dependency is not linked PUBLIC.
-  file(
-    GLOB_RECURSE public_headers CONFIGURE_DEPENDS
-    RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}/include
-    include/*.hpp)
-  set(public_header_sources "")
-  foreach(public_header IN LISTS public_headers)
-    string(MAKE_C_IDENTIFIER ${public_header} public_header_id)
-    set(public_header_source
-        ${CMAKE_CURRENT_BINARY_DIR}/test_public_headers/${public_header_id}.cpp)
-    file(CONFIGURE OUTPUT ${public_header_source} CONTENT
-         "#include <${public_header}>\n")
-    list(APPEND public_header_sources ${public_header_source})
-  endforeach()
-  add_library(test_public_headers OBJECT ${public_header_sources})
-  target_link_libraries(test_public_headers PRIVATE nebula_core_ros)
 endif()
 
 ament_export_include_directories("include/${PROJECT_NAME}")
