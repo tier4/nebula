@@ -548,6 +548,22 @@ TEST_F(TestHesaiHwInterface, TestOversizedLengthReturnsPayloadTooLarge)
   EXPECT_EQ(hw_interface_->get_lidar_calibration_string(), "mock_calibration_data");
 }
 
+TEST(TestHesaiConfigResponse, SyncAngleIsReportedInDegreesIndependentOfTheSyncFlag)
+{
+  nebula::HesaiConfig_OT128_AT128::Internal raw{};
+  raw.sync = 1;
+  // Sensors report the angle in units of 0.01 deg (90 deg is 9000 on the wire)
+  raw.sync_angle = 9000;
+  EXPECT_EQ(nebula::HesaiConfig_OT128_AT128(raw).to_json()["sync_angle"], "90.000000 deg");
+
+  // The angle is its own field: it must not be derived from the on/off flag
+  raw.sync = 0;
+  EXPECT_EQ(nebula::HesaiConfig_OT128_AT128(raw).to_json()["sync_angle"], "90.000000 deg");
+
+  raw.sync_angle = 35999;
+  EXPECT_EQ(nebula::HesaiConfig_OT128_AT128(raw).to_json()["sync_angle"], "359.990000 deg");
+}
+
 int main(int argc, char * argv[])
 {
   ::testing::InitGoogleTest(&argc, argv);
