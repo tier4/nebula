@@ -1,0 +1,138 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "LiDAR Seyond FalconK parameters.",
+  "type": "object",
+  "definitions": {
+    "FalconK": {
+      "type": "object",
+      "properties": {
+        "host_ip": {
+          "$ref": "lidar_seyond.json#/definitions/host_ip"
+        },
+        "multicast_ip": {
+          "$ref": "lidar_seyond.json#/definitions/multicast_ip"
+        },
+        "sensor_ip": {
+          "$ref": "lidar_seyond.json#/definitions/sensor_ip"
+        },
+        "netmask": {
+          "$ref": "lidar_seyond.json#/definitions/netmask"
+        },
+        "gateway": {
+          "$ref": "lidar_seyond.json#/definitions/gateway"
+        },
+        "udp_port": {
+          "$ref": "lidar_seyond.json#/definitions/udp_port"
+        },
+        "udp_message_port": {
+          "$ref": "lidar_seyond.json#/definitions/udp_message_port"
+        },
+        "udp_status_port": {
+          "$ref": "lidar_seyond.json#/definitions/udp_status_port"
+        },
+        "sensor_model": {
+          "type": "string",
+          "enum": ["FalconK"],
+          "description": "Seyond LiDAR model.",
+          "readOnly": true
+        },
+        "use_sensor_time": {
+          "$ref": "lidar_seyond.json#/definitions/use_sensor_time"
+        },
+        "frame_id": {
+          "$ref": "lidar_seyond.json#/definitions/frame_id"
+        },
+        "setup_sensor": {
+          "$ref": "lidar_seyond.json#/definitions/setup_sensor"
+        },
+        "retry_hw": {
+          "$ref": "../../../nebula_core/nebula_core_ros/schema/hardware.json#/definitions/retry_hw"
+        },
+        "return_mode": {
+          "$ref": "lidar_seyond.json#/definitions/return_mode"
+        },
+        "reflectance_mode": {
+          "$ref": "lidar_seyond.json#/definitions/reflectance_mode"
+        },
+        "time_sync": {
+          "type": "string",
+          "enum": ["Host", "PTP", "NTP"],
+          "default": "Host",
+          "description": "Time synchronization source. Falcon Kinetic manual: NTP, PTP and gPTP.",
+          "readOnly": false
+        },
+        "frame_rate": {
+          "type": "number",
+          "anyOf": [{ "const": 0 }, { "const": 10 }],
+          "default": 0,
+          "description": "Requested sensor frame rate in Hz. Use 0 to leave it unchanged. Falcon Kinetic datasheet: 10 FPS.",
+          "readOnly": false
+        },
+        "horizontal_roi": {
+          "type": "number",
+          "anyOf": [{ "const": 10000 }, { "minimum": -20, "maximum": 20 }],
+          "default": 10000,
+          "description": "Requested hardware ROI horizontal center angle in degrees. Use 10000 to leave it unchanged. Falcon Kinetic manual 3.3.5.",
+          "readOnly": false
+        },
+        "vertical_roi": {
+          "type": "number",
+          "anyOf": [{ "const": 10000 }, { "minimum": -6, "maximum": 6 }],
+          "default": 10000,
+          "description": "Requested hardware ROI vertical center angle in degrees. Use 10000 to leave it unchanged. Falcon Kinetic manual 3.3.5.",
+          "readOnly": false
+        },
+        "udp_source_port": {
+          "$ref": "lidar_seyond.json#/definitions/udp_source_port"
+        },
+        "launch_hw": {
+          "$ref": "lidar_seyond.json#/definitions/launch_hw"
+        },
+        "calibration_file": {
+          "$ref": "lidar_seyond.json#/definitions/calibration_file"
+        },
+        "diag_span": {
+          "$ref": "lidar_seyond.json#/definitions/diag_span"
+        },
+        "recovery_timeout": {
+          "$ref": "lidar_seyond.json#/definitions/recovery_timeout"
+        }
+      },
+      "required": [
+        "host_ip",
+        "sensor_ip",
+        "netmask",
+        "gateway",
+        "udp_port",
+        "udp_message_port",
+        "udp_status_port",
+        "sensor_model",
+        "use_sensor_time",
+        "frame_id",
+        "setup_sensor",
+        "retry_hw",
+        "return_mode",
+        "reflectance_mode",
+        "time_sync",
+        "frame_rate",
+        "horizontal_roi",
+        "vertical_roi"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "properties": {
+    "/**": {
+      "type": "object",
+      "properties": {
+        "ros__parameters": {
+          "$ref": "#/definitions/FalconK"
+        }
+      },
+      "required": ["ros__parameters"],
+      "additionalProperties": false
+    }
+  },
+  "required": ["/**"],
+  "additionalProperties": false
+}
