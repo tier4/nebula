@@ -17,6 +17,8 @@
 #include <nebula_continental_common/continental_ars548.hpp>
 #include <rclcpp/rclcpp.hpp>
 
+#include <boost/endian/conversion.hpp>
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -170,10 +172,7 @@ TEST(TestDecoder, TestDetectionCountIsBounded)
   const auto make_detection_list = [&](uint32_t number_of_detections) {
     auto packet =
       make_packet(detection_list_method_id, detection_list_pdu_length, detection_list_udp_payload);
-    packet[count_offset] = static_cast<uint8_t>(number_of_detections >> 24);
-    packet[count_offset + 1] = static_cast<uint8_t>((number_of_detections >> 16) & 0xFF);
-    packet[count_offset + 2] = static_cast<uint8_t>((number_of_detections >> 8) & 0xFF);
-    packet[count_offset + 3] = static_cast<uint8_t>(number_of_detections & 0xFF);
+    boost::endian::store_big_u32(packet.data() + count_offset, number_of_detections);
     return packet;
   };
 
