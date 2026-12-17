@@ -107,6 +107,26 @@ TEST(HesaiCommonTest, PtpTransportTypesParseCaseInsensitivelyAndStreamExpectedVa
   EXPECT_EQ(stream_to_string(PtpTransportType::UNKNOWN_TRANSPORT), "UNKNOWN");
 }
 
+TEST(HesaiCommonTest, OnlyThe1588v2ProfileSupportsUdpTransport)
+{
+  using nebula::drivers::is_ptp_transport_type_supported;
+
+  constexpr std::array<PtpProfile, 4> profiles{
+    PtpProfile::IEEE_1588v2, PtpProfile::IEEE_802_1AS, PtpProfile::IEEE_802_1AS_AUTO,
+    PtpProfile::UNKNOWN_PROFILE};
+
+  for (const auto profile : profiles) {
+    EXPECT_TRUE(is_ptp_transport_type_supported(profile, PtpTransportType::L2))
+      << stream_to_string(profile);
+    EXPECT_FALSE(is_ptp_transport_type_supported(profile, PtpTransportType::UNKNOWN_TRANSPORT))
+      << stream_to_string(profile);
+    EXPECT_EQ(
+      is_ptp_transport_type_supported(profile, PtpTransportType::UDP_IP),
+      profile == PtpProfile::IEEE_1588v2)
+      << stream_to_string(profile);
+  }
+}
+
 TEST(HesaiCommonTest, PtpSwitchTypesParseCaseInsensitivelyAndStreamExpectedValues)
 {
   constexpr std::array<std::tuple<std::string_view, PtpSwitchType, std::string_view>, 2>

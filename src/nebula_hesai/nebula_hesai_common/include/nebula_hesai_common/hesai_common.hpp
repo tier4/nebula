@@ -138,6 +138,23 @@ inline std::ostream & operator<<(std::ostream & os, nebula::drivers::PtpTranspor
   return os;
 }
 
+/// @brief Whether a PTP profile can be used with a PTP transport type
+/// @param profile The PTP profile
+/// @param transport_type The PTP transport type
+/// @return True for L2 with any profile and for UDP/IP with the 1588v2 profile
+inline bool is_ptp_transport_type_supported(PtpProfile profile, PtpTransportType transport_type)
+{
+  switch (transport_type) {
+    case PtpTransportType::L2:
+      return true;
+    case PtpTransportType::UDP_IP:
+      return profile == PtpProfile::IEEE_1588v2;
+    case PtpTransportType::UNKNOWN_TRANSPORT:
+      return false;
+  }
+  return false;
+}
+
 /// @brief Converts String to PTP SwitchType
 /// @param switch_type Switch as String
 /// @return Corresponding PtpSwitchType
