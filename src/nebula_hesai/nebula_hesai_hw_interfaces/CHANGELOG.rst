@@ -2,6 +2,27 @@
 Changelog for package nebula_hesai_hw_interfaces
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+1.6.0 (2026-12-17)
+------------------
+* fix(nebula_hesai_hw_interfaces)!: report the sync angle from its own field (`#591 <https://github.com/tier4/nebula/issues/591>`_)
+  The ``sync_angle`` entry of the printed sensor configuration was computed from the sync enable
+  flag, so it never showed the configured angle. It now shows the angle in degrees.
+* fix(nebula_hesai_hw_interfaces): cap PTC response payload length at 1 MiB (`#609 <https://github.com/tier4/nebula/issues/609>`_)
+  A corrupted length field in a PTC header could trigger an allocation of up to 4 GiB. Responses
+  that claim more than 1 MiB now reset the connection and return an error.
+* fix(nebula_hesai_hw_interfaces): reject PTC responses with invalid header magic (`#608 <https://github.com/tier4/nebula/issues/608>`_)
+  The PTC header's magic bytes were not checked, so a misaligned TCP stream was parsed as a
+  response. A mismatch now resets the connection and returns an error.
+* fix: replace ament_target_dependencies with target_link_libraries (`#585 <https://github.com/tier4/nebula/issues/585>`_)
+  ROS 2 Lyrical removed ``ament_target_dependencies``, so Nebula did not configure there.
+* chore(nebula_hesai)!: remove Pandar128E3X support (`#539 <https://github.com/tier4/nebula/issues/539>`_)
+  Removes the untested Pandar128E3X sensor model, which had no parameter file, schema or calibration
+  file. ``SensorModel::HESAI_PANDAR128_E3X`` and the ``Pandar128E3X`` model string no longer exist.
+* feat(nebula_hesai): add AT128P support (`#522 <https://github.com/tier4/nebula/issues/522>`_)
+  Adds the Hesai AT128P (0.5 m to 260 m) as a subclass of the AT128 decoder, with the additional
+  ``First`` and ``FirstStrongest`` return modes.
+* Contributors: Autumn60, Jeffrey Jones, Max Schmeller, SHtokuda
+
 1.5.0 (2026-11-16)
 ------------------
 

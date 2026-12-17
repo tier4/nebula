@@ -16,6 +16,7 @@
 
 #include "parameter_descriptors.hpp"
 
+#include <nebula_continental_decoders/continental_ars548_point_clouds.hpp>
 #include <nebula_core_ros/compatibility/serialized_bag_message.hpp>
 #include <nebula_core_ros/rclcpp_logger.hpp>
 #include <rclcpp/serialization.hpp>
@@ -165,6 +166,17 @@ void ContinentalRosDecoderTest::detection_list_callback(
   ASSERT_TRUE(std::filesystem::exists(gt_path));
 
   check_result(msg_as_string, gt_path.string());
+
+  // The point cloud keeps the probabilities as the sensor's 0 to 100 values
+  const auto pointcloud = nebula::drivers::continental_ars548::to_point_cloud(*msg);
+  ASSERT_EQ(pointcloud.size(), msg->detections.size());
+  for (std::size_t i = 0; i < pointcloud.size(); ++i) {
+    const auto & point = pointcloud[i];
+    const auto & detection = msg->detections[i];
+    EXPECT_EQ(point.positive_predictive_value, detection.raw_positive_predictive_value);
+    EXPECT_EQ(point.multi_target_probability, detection.raw_multi_target_probability);
+    EXPECT_EQ(point.ambiguity_flag, detection.raw_ambiguity_flag);
+  }
 }
 
 void ContinentalRosDecoderTest::object_list_callback(
@@ -184,6 +196,19 @@ void ContinentalRosDecoderTest::object_list_callback(
   ASSERT_TRUE(std::filesystem::exists(gt_path));
 
   check_result(msg_as_string, gt_path.string());
+
+  // The point cloud keeps the class probabilities as the sensor's 0 to 100 values
+  const auto pointcloud = nebula::drivers::continental_ars548::to_point_cloud(*msg);
+  ASSERT_EQ(pointcloud.size(), msg->objects.size());
+  for (std::size_t i = 0; i < pointcloud.size(); ++i) {
+    const auto & point = pointcloud[i];
+    const auto & object = msg->objects[i];
+    EXPECT_EQ(point.classification_car, object.raw_classification_car);
+    EXPECT_EQ(point.classification_truck, object.raw_classification_truck);
+    EXPECT_EQ(point.classification_motorcycle, object.raw_classification_motorcycle);
+    EXPECT_EQ(point.classification_bicycle, object.raw_classification_bicycle);
+    EXPECT_EQ(point.classification_pedestrian, object.raw_classification_pedestrian);
+  }
 }
 
 void ContinentalRosDecoderTest::read_bag()

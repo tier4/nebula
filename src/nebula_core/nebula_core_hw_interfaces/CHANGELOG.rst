@@ -2,6 +2,15 @@
 Changelog for package nebula_core_hw_interfaces
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+1.6.0 (2026-12-17)
+------------------
+* fix(nebula_core_hw_interfaces): enlarge a test buffer for GCC 15 (`#571 <https://github.com/tier4/nebula/issues/571>`_)
+  GCC 15 stopped the build of ``test_http_client`` with ``-Wformat-truncation``.
+* chore(nebula_core_hw_interfaces): remove the UDP socket's dropped-packet count (`#563 <https://github.com/tier4/nebula/issues/563>`_)
+  Removes ``UdpSocket::RxMetadata::n_packets_dropped_since_last_receive`` and the ``SO_RXQ_OVFL``
+  socket option behind it. Packet loss is reported from the counters in the sensor payloads.
+* Contributors: Max Schmeller, Mete Fatih Cırıt
+
 1.5.0 (2026-11-16)
 ------------------
 
