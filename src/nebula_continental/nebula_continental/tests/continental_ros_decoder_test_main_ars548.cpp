@@ -107,6 +107,7 @@ TEST(TestDecoder, TestValidObjectListsAreDecoded)
 
 TEST(TestDecoder, TestMalformedObjectListIsRejected)
 {
+  // cspell:ignore vfxx gqcp
   // See GHSA-vfxx-jpg9-gqcp: a packet must be rejected unless both its actual size and its
   // advertised PDU length match the same supported object list format.
   continental_driver->set_compare_with_ground_truth(false);
