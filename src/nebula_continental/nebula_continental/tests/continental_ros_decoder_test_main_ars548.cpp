@@ -20,6 +20,8 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <iostream>
@@ -158,6 +160,66 @@ TEST(TestDecoder, TestMalformedDetectionListAndStatusAreRejected)
       continental_driver->process_packet(make_packet(method_id, pdu_length + 1, udp_payload)))
       << "method " << method_id;
   }
+}
+
+TEST(TestDecoder, TestDetectionCountIsBounded)
+{
+  // A detection list has room for max_detections detections, whatever count it advertises.
+  continental_driver->set_compare_with_ground_truth(false);
+  const size_t count_offset = offsetof(DetectionListPacket, number_of_detections);
+  const auto make_detection_list = [&](uint32_t number_of_detections) {
+    auto packet =
+      make_packet(detection_list_method_id, detection_list_pdu_length, detection_list_udp_payload);
+    packet[count_offset] = static_cast<uint8_t>(number_of_detections >> 24);
+    packet[count_offset + 1] = static_cast<uint8_t>((number_of_detections >> 16) & 0xFF);
+    packet[count_offset + 2] = static_cast<uint8_t>((number_of_detections >> 8) & 0xFF);
+    packet[count_offset + 3] = static_cast<uint8_t>(number_of_detections & 0xFF);
+    return packet;
+  };
+
+  size_t callbacks_before = continental_driver->get_detection_list_callback_count();
+  EXPECT_TRUE(continental_driver->process_packet(make_detection_list(max_detections)));
+  EXPECT_EQ(continental_driver->get_detection_list_callback_count(), callbacks_before + 1);
+
+  callbacks_before = continental_driver->get_detection_list_callback_count();
+  for (const uint32_t number_of_detections :
+       {static_cast<uint32_t>(max_detections) + 1, 0x00010000U, 0xFFFFFFFFU}) {
+    EXPECT_FALSE(continental_driver->process_packet(make_detection_list(number_of_detections)))
+      << number_of_detections << " detections";
+  }
+  EXPECT_EQ(continental_driver->get_detection_list_callback_count(), callbacks_before);
+  continental_driver->set_compare_with_ground_truth(true);
+}
+
+TEST(TestDecoder, TestObjectCountIsBounded)
+{
+  // An object list has room for the number of objects of its format, whatever count it advertises.
+  continental_driver->set_compare_with_ground_truth(false);
+  const size_t count_offset = offsetof(ObjectListPacket, number_of_objects);
+
+  for (const auto & [pdu_length, udp_payload, max_objects] :
+       {std::tuple{
+          object_list_pdu_length_common, object_list_udp_payload_common, max_objects_common},
+        std::tuple{object_list_pdu_length_fw40, object_list_udp_payload_fw40, max_objects_fw40}}) {
+    const auto make_object_list = [&](int number_of_objects) {
+      auto packet = make_packet(object_list_method_id, pdu_length, udp_payload);
+      packet[count_offset] = static_cast<uint8_t>(number_of_objects);
+      return packet;
+    };
+
+    size_t callbacks_before = continental_driver->get_object_list_callback_count();
+    EXPECT_TRUE(continental_driver->process_packet(make_object_list(max_objects)))
+      << max_objects << " objects";
+    EXPECT_EQ(continental_driver->get_object_list_callback_count(), callbacks_before + 1);
+
+    callbacks_before = continental_driver->get_object_list_callback_count();
+    for (const int number_of_objects : {max_objects + 1, 255}) {
+      EXPECT_FALSE(continental_driver->process_packet(make_object_list(number_of_objects)))
+        << number_of_objects << " objects in a list for " << max_objects;
+    }
+    EXPECT_EQ(continental_driver->get_object_list_callback_count(), callbacks_before);
+  }
+  continental_driver->set_compare_with_ground_truth(true);
 }
 
 int main(int argc, char * argv[])
