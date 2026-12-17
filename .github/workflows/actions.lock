@@ -27,7 +27,7 @@ workflows:
     '.github/workflows/json-schema-check.yaml':
         - 'actions/checkout@v7.0.1'
         - 'autowarefoundation/autoware-github-actions@v1.69.1'
-        - 'dorny/paths-filter@v3.0.4'
+        - 'dorny/paths-filter@v4.0.3'
     '.github/workflows/lint-autoware-system-design-format.yaml':
         - 'actions/checkout@v4.4.0'
         - 'autowarefoundation/autoware_system_designer@v0.5.1'
@@ -151,9 +151,9 @@ dependencies:
         repo_id: 200299178
         uses:
             - 'actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea'
-    'dorny/paths-filter@v3.0.4':
-        ref: 'v3.0.4'
-        commit: 'sha1-0e4a8c6effa4802afeda77dc8d303f8176d7dfad'
+    'dorny/paths-filter@v4.0.3':
+        ref: 'v4.0.3'
+        commit: 'sha1-ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d'
         owner_id: 1588572
         repo_id: 265601040
     'jlumbroso/free-disk-space@v1.2.0':
