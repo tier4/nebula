@@ -20,6 +20,8 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cstddef>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -44,13 +46,18 @@ public:
    *
    * @param endpoint The resource path (e.g. "/api/v1/status").
    * @param timeout_ms Timeout associated with request. Default is 500ms.
+   * @param max_response_bytes Optional header/body byte budget; legacy callers remain unlimited.
+   * @param require_success_status Reject non-2xx replies when enabled.
    * @return The response body as a string.
    */
-  std::string get(const std::string & endpoint, int timeout_ms = 500)
+  std::string get(
+    const std::string & endpoint, int timeout_ms = 500,
+    size_t max_response_bytes = std::numeric_limits<size_t>::max(),
+    bool require_success_status = false)
   {
     std::string req = build_http_request_boilerplate("GET", endpoint, host_ip_);
     req += "Connection: close\r\n\r\n";
-    return request(req, timeout_ms);
+    return request(req, timeout_ms, max_response_bytes, require_success_status);
   }
 
   /**
@@ -79,7 +86,10 @@ public:
    * @param timeout_ms Timeout associated with request.
    * @return The response body as a string, decoded if chunked.
    */
-  std::string request(const std::string & req, int timeout_ms)
+  std::string request(
+    const std::string & req, int timeout_ms,
+    size_t max_response_bytes = std::numeric_limits<size_t>::max(),
+    bool require_success_status = false)
   {
     if (timeout_ms < 0) {
       throw UsageError("timeout_ms must be non-negative");
@@ -117,6 +127,9 @@ public:
         throw SocketError("HTTP receive timeout");
       }
 
+      if (chunk.size() > max_response_bytes - response_str.size()) {
+        throw SocketError("HTTP response exceeds the configured size limit");
+      }
       response_str.append(reinterpret_cast<const char *>(chunk.data()), chunk.size());
 
       if (!header_parsed) {
@@ -124,7 +137,10 @@ public:
         if (header_end != std::string::npos) {
           header_parsed = true;
           body_pos = header_end;
-          parse_headers(response_str, body_pos, content_length);
+          parse_headers(response_str, body_pos, content_length, require_success_status);
+          if (content_length > max_response_bytes - (body_pos + 4)) {
+            throw SocketError("HTTP Content-Length exceeds the configured size limit");
+          }
         }
       }
 
@@ -133,7 +149,7 @@ public:
       }
 
       const size_t body_start = body_pos + 4;
-      if (response_str.size() >= body_start + content_length) {
+      if (response_str.size() - body_start >= content_length) {
         return response_str.substr(body_start, content_length);
       }
     }
@@ -141,7 +157,8 @@ public:
 
 private:
   static void parse_headers(
-    const std::string & response, size_t header_end_pos, size_t & content_length)
+    const std::string & response, size_t header_end_pos, size_t & content_length,
+    bool require_success_status)
   {
     const std::string headers = response.substr(0, header_end_pos);
     const auto line_end = headers.find("\r\n");
@@ -152,6 +169,17 @@ private:
     const auto status_line = headers.substr(0, line_end);
     if (status_line.rfind("HTTP/", 0) != 0) {
       throw SocketError("Invalid HTTP response: status line does not start with HTTP/");
+    }
+    if (require_success_status) {
+      const auto start = status_line.find(' ');
+      if (
+        start == std::string::npos || start + 4 > status_line.size() ||
+        status_line[start + 1] != '2' ||
+        !std::isdigit(static_cast<unsigned char>(status_line[start + 2])) ||
+        !std::isdigit(static_cast<unsigned char>(status_line[start + 3])) ||
+        (start + 4 < status_line.size() && status_line[start + 4] != ' ')) {
+        throw SocketError("HTTP request did not return a successful status");
+      }
     }
 
     std::string lower_headers = headers;
