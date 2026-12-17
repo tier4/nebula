@@ -2,6 +2,21 @@
 Changelog for package nebula_velodyne
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+1.6.0 (2026-12-17)
+------------------
+* fix: link message packages through their exported target lists (`#606 <https://github.com/tier4/nebula/issues/606>`_)
+  The aggregate ``<pkg>::<pkg>`` target of a message package only exists in recent rosidl_cmake
+  releases, so Nebula did not configure on Humble installations that predate them.
+* fix: replace ament_target_dependencies with target_link_libraries (`#585 <https://github.com/tier4/nebula/issues/585>`_)
+  ROS 2 Lyrical removed ``ament_target_dependencies``, so Nebula did not configure there.
+* fix: use std::filesystem instead of rcpputils::fs (`#570 <https://github.com/tier4/nebula/issues/570>`_)
+  ROS 2 Lyrical removed ``rcpputils::fs``, which the decoder tests and the offline extraction
+  examples used.
+* fix(nebula): declare the ARS548 diagnostics publisher and describe callbacks in the node designs (`#560 <https://github.com/tier4/nebula/issues/560>`_)
+  The ARS548 node designs referred to a diagnostics publisher that was not declared. The node
+  designs move to format 0.4.1 and describe the callback structure.
+* Contributors: Max Schmeller, Mete Fatih Cırıt, Taekjin LEE
+
 1.5.0 (2026-11-16)
 ------------------
 * refactor: name decoder and monitor loggers consistently across vendors (`#543 <https://github.com/tier4/nebula/issues/543>`_)

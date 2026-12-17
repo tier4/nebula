@@ -2,6 +2,19 @@
 Changelog for package nebula_hesai_common
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+1.6.0 (2026-12-17)
+------------------
+* refactor(nebula_hesai_common): choose the calibration type and parameter in one place (`#557 <https://github.com/tier4/nebula/issues/557>`_)
+  ``uses_correction_file()``, ``calibration_parameter_name()`` and ``make_calibration()`` replace
+  the AT128 checks of the ROS wrapper, so that other users of the decoder make the same choice.
+* chore(nebula_hesai)!: remove Pandar128E3X support (`#539 <https://github.com/tier4/nebula/issues/539>`_)
+  Removes the untested Pandar128E3X sensor model, which had no parameter file, schema or calibration
+  file. ``SensorModel::HESAI_PANDAR128_E3X`` and the ``Pandar128E3X`` model string no longer exist.
+* feat(nebula_hesai): add AT128P support (`#522 <https://github.com/tier4/nebula/issues/522>`_)
+  Adds the Hesai AT128P (0.5 m to 260 m) as a subclass of the AT128 decoder, with the additional
+  ``First`` and ``FirstStrongest`` return modes.
+* Contributors: Autumn60, Max Schmeller
+
 1.5.0 (2026-11-16)
 ------------------
 * fix(nebula_hesai): account for the AT128's three scans per rotation (`#527 <https://github.com/tier4/nebula/issues/527>`_)

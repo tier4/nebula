@@ -2,6 +2,26 @@
 Changelog for package nebula_core_ros
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+1.6.0 (2026-12-17)
+------------------
+* fix: link message packages through their exported target lists (`#606 <https://github.com/tier4/nebula/issues/606>`_)
+  The aggregate ``<pkg>::<pkg>`` target of a message package only exists in recent rosidl_cmake
+  releases, so Nebula did not configure on Humble installations that predate them.
+* fix: replace ament_target_dependencies with target_link_libraries (`#585 <https://github.com/tier4/nebula/issues/585>`_)
+  ROS 2 Lyrical removed ``ament_target_dependencies``, so Nebula did not configure there.
+* feat(nebula_py): add Python bindings for decoding Hesai packets without a ROS 2 node (`#548 <https://github.com/tier4/nebula/issues/548>`_)
+  ``HesaiDecoder`` takes the parameters of the ROS 2 node as a dict, decodes ``PandarScan``,
+  ``NebulaPackets`` and ``NebulaPacket`` messages and returns the completed scans as ``PointCloud2``
+  messages with the number of packets lost. glog is now linked only into the generated node
+  executables.
+* fix(nebula_core): build on macOS (`#562 <https://github.com/tier4/nebula/issues/562>`_)
+  Uses the XSI ``strerror_r`` where glibc's GNU variant is not available and no longer relies on
+  ``SO_RXQ_OVFL`` and ``HOST_NAME_MAX``.
+* fix(nebula_core_ros): keep the worst status in SeverityLatch after the first update (`#550 <https://github.com/tier4/nebula/issues/550>`_)
+  The latch never started a new cycle after the first diagnostic update, so only the last status
+  submitted in a cycle was reported instead of the most severe one.
+* Contributors: Dhruv Patel, Max Schmeller
+
 1.5.0 (2026-11-16)
 ------------------
 * build(nebula_core_decoders): declare rcpputils, drop unused sensor_msgs (`#529 <https://github.com/tier4/nebula/issues/529>`_)
