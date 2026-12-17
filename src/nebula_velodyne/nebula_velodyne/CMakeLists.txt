@@ -27,11 +27,11 @@ target_link_libraries(
 target_link_libraries(
   velodyne_ros_wrapper
   PUBLIC
-  diagnostic_msgs::diagnostic_msgs
-  velodyne_msgs::velodyne_msgs
-  nebula_msgs::nebula_msgs
+  ${diagnostic_msgs_TARGETS}
+  ${velodyne_msgs_TARGETS}
+  ${nebula_msgs_TARGETS}
   rclcpp_components::component
-  sensor_msgs::sensor_msgs)
+  ${sensor_msgs_TARGETS})
 
 rclcpp_components_register_node(
   velodyne_ros_wrapper PLUGIN "VelodyneRosWrapper" EXECUTABLE

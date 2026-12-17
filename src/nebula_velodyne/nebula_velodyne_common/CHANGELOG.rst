@@ -2,6 +2,9 @@
 Changelog for package nebula_velodyne_common
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+1.6.0 (2026-12-17)
+------------------
+
 1.5.0 (2026-11-16)
 ------------------
 * fix(nebula_velodyne_common): report calibration read/write failures (`#429 <https://github.com/tier4/nebula/issues/429>`_)

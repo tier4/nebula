@@ -23,7 +23,7 @@ target_link_libraries(
   nebula_core_common::nebula_core_common
   nebula_velodyne_common::nebula_velodyne_common
   nebula_core_decoders::nebula_core_decoders
-  velodyne_msgs::velodyne_msgs)
+  ${velodyne_msgs_TARGETS})
 
 target_link_libraries(nebula_velodyne_decoders PUBLIC Boost::headers)
 

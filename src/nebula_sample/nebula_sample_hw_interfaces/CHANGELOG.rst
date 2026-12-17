@@ -2,6 +2,12 @@
 Changelog for package nebula_sample_hw_interfaces
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+1.6.0 (2026-12-17)
+------------------
+* fix: replace ament_target_dependencies with target_link_libraries (`#585 <https://github.com/tier4/nebula/issues/585>`_)
+  ROS 2 Lyrical removed ``ament_target_dependencies``, so Nebula did not configure there.
+* Contributors: Max Schmeller
+
 1.5.0 (2026-11-16)
 ------------------
 

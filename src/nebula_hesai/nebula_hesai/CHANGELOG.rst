@@ -2,6 +2,36 @@
 Changelog for package nebula_hesai
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+1.6.0 (2026-12-17)
+------------------
+* fix(nebula_hesai): retry the padded FoV write at startup (`#580 <https://github.com/tier4/nebula/issues/580>`_)
+  A single PTC timeout while writing the calibration-padded FoV terminated the driver at startup.
+  The write now retries with the same policy as the rest of the sensor configuration.
+* fix: link message packages through their exported target lists (`#606 <https://github.com/tier4/nebula/issues/606>`_)
+  The aggregate ``<pkg>::<pkg>`` target of a message package only exists in recent rosidl_cmake
+  releases, so Nebula did not configure on Humble installations that predate them.
+* fix: replace ament_target_dependencies with target_link_libraries (`#585 <https://github.com/tier4/nebula/issues/585>`_)
+  ROS 2 Lyrical removed ``ament_target_dependencies``, so Nebula did not configure there.
+* fix: use std::filesystem instead of rcpputils::fs (`#570 <https://github.com/tier4/nebula/issues/570>`_)
+  ROS 2 Lyrical removed ``rcpputils::fs``, which the decoder tests and the offline extraction
+  examples used.
+* fix(nebula): declare the ARS548 diagnostics publisher and describe callbacks in the node designs (`#560 <https://github.com/tier4/nebula/issues/560>`_)
+  The ARS548 node designs referred to a diagnostics publisher that was not declared. The node
+  designs move to format 0.4.1 and describe the callback structure.
+* refactor(nebula_hesai_common): choose the calibration type and parameter in one place (`#557 <https://github.com/tier4/nebula/issues/557>`_)
+  ``uses_correction_file()``, ``calibration_parameter_name()`` and ``make_calibration()`` replace
+  the AT128 checks of the ROS wrapper, so that other users of the decoder make the same choice.
+* refactor(nebula_hesai_decoders): share the checks of the decoder's settings (`#535 <https://github.com/tier4/nebula/issues/535>`_)
+  The checks of the decoder's settings move from the ROS wrapper into
+  ``validate_decoder_settings()``. Cut angles are now checked to be within 0 and 360 deg.
+* chore(nebula_hesai)!: remove Pandar128E3X support (`#539 <https://github.com/tier4/nebula/issues/539>`_)
+  Removes the untested Pandar128E3X sensor model, which had no parameter file, schema or calibration
+  file. ``SensorModel::HESAI_PANDAR128_E3X`` and the ``Pandar128E3X`` model string no longer exist.
+* feat(nebula_hesai): add AT128P support (`#522 <https://github.com/tier4/nebula/issues/522>`_)
+  Adds the Hesai AT128P (0.5 m to 260 m) as a subclass of the AT128 decoder, with the additional
+  ``First`` and ``FirstStrongest`` return modes.
+* Contributors: Autumn60, Max Schmeller, Mete Fatih Cırıt, SHtokuda, Taekjin LEE
+
 1.5.0 (2026-11-16)
 ------------------
 * refactor: name decoder and monitor loggers consistently across vendors (`#543 <https://github.com/tier4/nebula/issues/543>`_)

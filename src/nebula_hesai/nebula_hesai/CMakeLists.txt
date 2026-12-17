@@ -39,11 +39,11 @@ target_link_libraries(
 target_link_libraries(
   hesai_ros_wrapper
   PUBLIC
-  autoware_internal_debug_msgs::autoware_internal_debug_msgs
-  diagnostic_msgs::diagnostic_msgs
-  nebula_msgs::nebula_msgs
-  pandar_msgs::pandar_msgs
-  sensor_msgs::sensor_msgs
+  ${autoware_internal_debug_msgs_TARGETS}
+  ${diagnostic_msgs_TARGETS}
+  ${nebula_msgs_TARGETS}
+  ${pandar_msgs_TARGETS}
+  ${sensor_msgs_TARGETS}
   sync_tooling_msgs::sync_tooling_msgs
   rclcpp_components::component)
 
@@ -102,6 +102,10 @@ if(BUILD_TESTING)
   target_link_libraries(test_hesai_fault_message
                         nebula_hesai_decoders::nebula_hesai_decoders)
 
+  # Hardware retry helper test
+  ament_add_gtest(test_hw_retry tests/test_hw_retry.cpp)
+  target_include_directories(test_hw_retry PRIVATE src)
+
   # Scan rate test
   ament_add_gtest(test_hesai_scan_rate tests/test_hesai_scan_rate.cpp)
   target_link_libraries(test_hesai_scan_rate
@@ -122,7 +126,7 @@ if(BUILD_TESTING)
             rosbag2_cpp::rosbag2_cpp
             diagnostic_updater::diagnostic_updater
             nebula_hesai_decoders::nebula_hesai_decoders)
-  target_link_libraries(hesai_ros_decoder_test PUBLIC pandar_msgs::pandar_msgs)
+  target_link_libraries(hesai_ros_decoder_test PUBLIC ${pandar_msgs_TARGETS})
 
   ament_add_gtest(hesai_ros_decoder_test_main
                   tests/hesai_ros_decoder_test_main.cpp)

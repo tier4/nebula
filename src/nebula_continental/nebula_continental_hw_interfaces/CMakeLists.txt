@@ -18,7 +18,7 @@ target_include_directories(
 target_link_libraries(
   nebula_continental_hw_interfaces
   PUBLIC
-  nebula_msgs::nebula_msgs
+  ${nebula_msgs_TARGETS}
   nebula_core_common::nebula_core_common
   nebula_continental_common::nebula_continental_common
   nebula_core_hw_interfaces::nebula_core_hw_interfaces)

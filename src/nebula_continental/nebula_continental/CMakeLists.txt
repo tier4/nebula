@@ -33,15 +33,15 @@ target_link_libraries(
 target_link_libraries(
   continental_ars548_ros_wrapper
   PUBLIC
-  autoware_sensing_msgs::autoware_sensing_msgs
-  continental_msgs::continental_msgs
-  continental_srvs::continental_srvs
-  diagnostic_msgs::diagnostic_msgs
-  geometry_msgs::geometry_msgs
-  nebula_msgs::nebula_msgs
-  radar_msgs::radar_msgs
-  sensor_msgs::sensor_msgs
-  visualization_msgs::visualization_msgs
+  ${autoware_sensing_msgs_TARGETS}
+  ${continental_msgs_TARGETS}
+  ${continental_srvs_TARGETS}
+  ${diagnostic_msgs_TARGETS}
+  ${geometry_msgs_TARGETS}
+  ${nebula_msgs_TARGETS}
+  ${radar_msgs_TARGETS}
+  ${sensor_msgs_TARGETS}
+  ${visualization_msgs_TARGETS}
   sync_tooling_msgs::sync_tooling_msgs
   rclcpp_components::component
   tf2_ros::tf2_ros)
@@ -72,14 +72,14 @@ target_link_libraries(
 target_link_libraries(
   continental_srr520_ros_wrapper
   PUBLIC
-  continental_msgs::continental_msgs
-  continental_srvs::continental_srvs
-  diagnostic_msgs::diagnostic_msgs
-  geometry_msgs::geometry_msgs
-  nebula_msgs::nebula_msgs
-  radar_msgs::radar_msgs
-  sensor_msgs::sensor_msgs
-  visualization_msgs::visualization_msgs
+  ${continental_msgs_TARGETS}
+  ${continental_srvs_TARGETS}
+  ${diagnostic_msgs_TARGETS}
+  ${geometry_msgs_TARGETS}
+  ${nebula_msgs_TARGETS}
+  ${radar_msgs_TARGETS}
+  ${sensor_msgs_TARGETS}
+  ${visualization_msgs_TARGETS}
   rclcpp_components::component
   message_filters::message_filters
   tf2_ros::tf2_ros)
