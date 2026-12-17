@@ -245,6 +245,9 @@ or functional-safety monitor. Python continues to report these packets as
 
 ## Validation
 
+For node-free C++ and Python use of the same decoder, see
+[Offline decoding](offline_decoding.md).
+
 `test_seyond_sdk_reference` replays synthetic packets for every model, layout and
 return mode whose points were computed by the vendor SDK's own conversion, over
 angle tables that vary in every index, and requires each decoded point to match
