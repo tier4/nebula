@@ -14,7 +14,10 @@ nav = [
   { "Home" = "index.md" },
   { "Supported sensors" = "supported_sensors.md" },
   { "Installation" = "installation.md" },
-  { "Usage" = "usage.md" },
+  { "Usage" = [
+    { "Usage" = "usage.md" },
+    { "Seyond LiDARs" = "seyond_lidars.md" },
+  ] },
   { "Parameters" = [
     { "Common Parameters" = "parameters.md" },
     { "Hesai" = [
@@ -46,11 +49,19 @@ nav = [
       { "ARS548" = "parameters/vendors/continental/ars548.md" },
       { "SRR520" = "parameters/vendors/continental/srr520.md" },
     ] },
+    { "Seyond" = [
+      { "Common" = "parameters/vendors/seyond/common.md" },
+      { "FalconK" = "parameters/vendors/seyond/falconk.md" },
+      { "RobinW" = "parameters/vendors/seyond/robin_w.md" },
+      { "RobinE1X" = "parameters/vendors/seyond/robin_e1x.md" },
+      { "HummingbirdD1" = "parameters/vendors/seyond/hummingbird_d1.md" },
+    ] },
   ] },
   { "Point cloud types" = "point_types.md" },
   { "Design" = [
     { "Design" = "design.md" },
     { "Scan cutting" = "design/scan_cutting.md" },
+    { "Seyond" = "design/seyond.md" },
   ] },
   { "Contributing" = [
     { "Contributing to Nebula" = "contributing/index.md" },
