@@ -10,7 +10,7 @@ workflows:
         - 'actions/upload-artifact@v7.0.2'
         - 'autowarefoundation/autoware-github-actions@v1.69.1'
         - 'codecov/codecov-action@v5.5.5'
-        - 'peter-evans/create-or-update-comment@v3.1.0'
+        - 'peter-evans/create-or-update-comment@v5.0.0'
         - 'peter-evans/find-comment@v4.0.0'
     '.github/workflows/build-and-test.yaml':
         - 'actions/cache@v4.3.0'
@@ -161,9 +161,9 @@ dependencies:
         commit: 'sha1-76866dbe54312617f00798d1762df7f43def6e5c'
         owner_id: 11770469
         repo_id: 506133999
-    'peter-evans/create-or-update-comment@v3.1.0':
-        ref: 'v3.1.0'
-        commit: 'sha1-23ff15729ef2fc348714a3bb66d2f655ca9066f2'
+    'peter-evans/create-or-update-comment@v5.0.0':
+        ref: 'v5.0.0'
+        commit: 'sha1-e8674b075228eee787fea43ef493e45ece1004c9'
         owner_id: 18365890
         repo_id: 223708643
     'peter-evans/find-comment@v4.0.0':
