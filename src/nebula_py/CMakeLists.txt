@@ -9,8 +9,8 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter Development)
 find_package(pybind11_vendor REQUIRED)
 find_package(pybind11 REQUIRED)
 
-# Messages cross the language boundary as CDR bytes, so only this module links rclcpp (for
-# rclcpp::Serialization). The decoders it wraps do not.
+# Messages cross the language boundary as CDR bytes, so only these modules link rclcpp (for
+# rclcpp::Serialization). The decoders they wrap do not.
 pybind11_add_module(_hesai_pybind src/hesai_pybind.cpp)
 
 target_link_libraries(
@@ -28,8 +28,26 @@ target_link_libraries(
   ${pandar_msgs_TARGETS}
   ${sensor_msgs_TARGETS})
 
+pybind11_add_module(_continental_ars548_pybind
+                    src/continental_ars548_pybind.cpp)
+
+target_link_libraries(
+  _continental_ars548_pybind
+  PRIVATE nebula_core_common::nebula_core_common
+          nebula_core_ros::nebula_core_ros
+          nebula_continental_common::nebula_continental_common
+          nebula_continental_decoders::nebula_continental_decoders
+          rclcpp::rclcpp)
+
+target_link_libraries(
+  _continental_ars548_pybind
+  PUBLIC
+  ${continental_msgs_TARGETS}
+  ${nebula_msgs_TARGETS}
+  ${sensor_msgs_TARGETS})
+
 ament_get_python_install_dir(python_install_dir)
-install(TARGETS _hesai_pybind
+install(TARGETS _hesai_pybind _continental_ars548_pybind
         DESTINATION "${python_install_dir}/${PROJECT_NAME}")
 ament_python_install_package(${PROJECT_NAME} PACKAGE_DIR python/${PROJECT_NAME})
 
@@ -39,6 +57,8 @@ if(BUILD_TESTING)
   ament_lint_auto_find_test_dependencies()
 
   ament_add_pytest_test(test_hesai_decoder test/test_hesai_decoder.py)
+  ament_add_pytest_test(test_continental_ars548_decoder
+                        test/test_continental_ars548_decoder.py)
 endif()
 
 ament_package()

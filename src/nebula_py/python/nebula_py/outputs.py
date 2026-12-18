@@ -32,15 +32,17 @@ ErrorT = TypeVar("ErrorT")
 
 @dataclass(frozen=True, eq=False)
 class DecodeResult:
-    """A completed scan.
+    """A point cloud that a decoder completed: a scan of a LiDAR, or a detection list of a radar.
 
     Attributes:
-        pointcloud: The scan, as the ROS 2 node publishes it. Its header stamp is the time of the
-            scan according to the sensor.
+        pointcloud: The point cloud, as the ROS 2 node publishes it, with the header stamp that
+            the node gives it. For LiDARs that is the time of the scan according to the sensor. For
+            the ARS548 it is the receive time of the detection list, or the sensor's time if
+            ``use_sensor_time`` is set.
         lost_packets: The number of packets lost since the previous scan (for the first scan:
             since the decoder was created or reset). A loss is noticed when the packet after it
             arrives, so a loss across the end of a scan counts towards the scan that ends. ``None``
-            if the sensor model does not support packet loss detection.
+            if the sensor does not support packet loss detection.
         keep_mask: For each point of ``pointcloud``, whether the downsample mask in the decoder's
             parameters keeps it. ``None`` unless the decoder was created with
             ``filters_as_mask=True`` and has a downsample mask.
@@ -67,8 +69,9 @@ class Decoded(Generic[ErrorT]):
     Iterating yields the ``results``.
 
     Attributes:
-        results: The scans that the batch completed, in order.
-        errors: The number of packets that did not contribute to a scan, by reason.
+        results: The point clouds that the batch completed, in order.
+        errors: The number of packets that could not be decoded, by reason. The reasons are an
+            enum of the vendor, e.g. :class:`nebula_py.DecodeError` for Hesai.
     """
 
     results: Tuple[DecodeResult, ...]

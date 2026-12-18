@@ -14,6 +14,9 @@
   <buildtool_depend>autoware_cmake</buildtool_depend>
   <buildtool_depend>ros_environment</buildtool_depend>
 
+  <depend>continental_msgs</depend>
+  <depend>nebula_continental_common</depend>
+  <depend>nebula_continental_decoders</depend>
   <depend>nebula_core_common</depend>
   <depend>nebula_core_ros</depend>
   <depend>nebula_hesai_common</depend>
@@ -32,6 +35,7 @@
 
   <test_depend>ament_cmake_pytest</test_depend>
   <test_depend>ament_lint_auto</test_depend>
+  <test_depend>nebula_continental</test_depend>
   <test_depend>nebula_hesai</test_depend>
   <test_depend>python3-pytest</test_depend>
   <test_depend>rosbag2_py</test_depend>
