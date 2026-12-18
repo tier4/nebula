@@ -30,7 +30,8 @@ install(DIRECTORY include/${PROJECT_NAME}/ DESTINATION include/${PROJECT_NAME})
 ament_export_include_directories("include/${PROJECT_NAME}")
 ament_export_targets(export_nebula_continental_hw_interfaces)
 ament_export_dependencies(
-  nebula_core_hw_interfaces nebula_msgs)
+  nebula_continental_common nebula_core_common nebula_core_hw_interfaces
+  nebula_msgs)
 
 ament_package()
 
