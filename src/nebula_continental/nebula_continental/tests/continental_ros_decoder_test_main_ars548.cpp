@@ -160,6 +160,56 @@ TEST(TestDecoder, TestMalformedDetectionListAndStatusAreRejected)
   }
 }
 
+TEST(TestDecoder, TestListWithMoreEntriesThanItHoldsIsRejected)
+{
+  // The lists have a fixed capacity, and a count of how many entries are used. A count above the
+  // capacity would make the decoder read past the end of the list.
+  continental_driver->set_compare_with_ground_truth(false);
+
+  const auto detection_list = [](uint32_t number_of_detections) {
+    auto packet =
+      make_packet(detection_list_method_id, detection_list_pdu_length, detection_list_udp_payload);
+    const size_t offset = offsetof(DetectionListPacket, number_of_detections);
+    packet[offset] = static_cast<uint8_t>(number_of_detections >> 24);
+    packet[offset + 1] = static_cast<uint8_t>((number_of_detections >> 16) & 0xFF);
+    packet[offset + 2] = static_cast<uint8_t>((number_of_detections >> 8) & 0xFF);
+    packet[offset + 3] = static_cast<uint8_t>(number_of_detections & 0xFF);
+    return packet;
+  };
+
+  size_t callbacks_before = continental_driver->get_detection_list_callback_count();
+  EXPECT_TRUE(continental_driver->process_packet(detection_list(max_detections)));
+  EXPECT_EQ(continental_driver->get_detection_list_callback_count(), callbacks_before + 1);
+  for (const uint32_t number_of_detections : {max_detections + 1u, 5000u, 0xFFFFFFFFu}) {
+    EXPECT_FALSE(continental_driver->process_packet(detection_list(number_of_detections)))
+      << number_of_detections << " detections";
+  }
+  EXPECT_EQ(continental_driver->get_detection_list_callback_count(), callbacks_before + 1);
+
+  for (const auto & [pdu_length, udp_payload, max_objects] :
+       {std::tuple{
+          object_list_pdu_length_common, object_list_udp_payload_common, max_objects_common},
+        std::tuple{object_list_pdu_length_fw40, object_list_udp_payload_fw40, max_objects_fw40}}) {
+    const auto object_list = [&](int number_of_objects) {
+      auto packet = make_packet(object_list_method_id, pdu_length, udp_payload);
+      packet[offsetof(ObjectListPacket, number_of_objects)] =
+        static_cast<uint8_t>(number_of_objects);
+      return packet;
+    };
+
+    callbacks_before = continental_driver->get_object_list_callback_count();
+    EXPECT_TRUE(continental_driver->process_packet(object_list(max_objects)));
+    EXPECT_EQ(continental_driver->get_object_list_callback_count(), callbacks_before + 1);
+    for (const int number_of_objects : {max_objects + 1, 255}) {
+      EXPECT_FALSE(continental_driver->process_packet(object_list(number_of_objects)))
+        << number_of_objects << " objects, list of " << max_objects;
+    }
+    EXPECT_EQ(continental_driver->get_object_list_callback_count(), callbacks_before + 1);
+  }
+
+  continental_driver->set_compare_with_ground_truth(true);
+}
+
 int main(int argc, char * argv[])
 {
   std::cout << "continental_ros_decoder_test_main_ars548.cpp" << std::endl;
