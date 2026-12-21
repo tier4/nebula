@@ -19,7 +19,6 @@ module serializes internally. The C++ decoder deserializes them. No ROS node, ex
 involved, so results depend only on the inputs.
 """
 
-import enum
 from types import MappingProxyType
 from typing import Any
 from typing import Dict
@@ -35,20 +34,11 @@ from rclpy.serialization import serialize_message
 from sensor_msgs.msg import PointCloud2
 
 from . import _hesai_pybind as _ext
+from .outputs import DecodeError
 from .outputs import DecodeResult
 from .outputs import Decoded
 
 __all__ = ["DecodeError", "HesaiDecoder"]
-
-
-class DecodeError(enum.Enum):
-    """Why a packet did not contribute to a scan."""
-
-    PACKET_PARSE_FAILED = 0
-    DRIVER_NOT_OK = 1
-    INVALID_PACKET_SIZE = 2
-    PACKET_IGNORED = 3
-    """A valid packet without point cloud data, e.g. an IMU or fault message."""
 
 
 _MESSAGE_TYPES = {
