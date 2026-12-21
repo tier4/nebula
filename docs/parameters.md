@@ -21,6 +21,11 @@ Whether to set up the sensor with the values from Nebula's parameters or to just
 If enabled, Nebula checks current sensor configuration state, and updates the sensor's parameters where they differ from Nebula's.
 If disabled, the current configuration state is downloaded from the sensor, and Nebula warns if its parameters are different than the ones from the sensor but no sensor settings are changed.
 
+Seyond is an exception: `setup_sensor:=false` is fully passive and performs no
+control-plane queries, calibration downloads, or streaming commands. Supply a local
+`calibration_file` for compact packets. See [Seyond LiDARs](seyond_lidars.md) for the
+network, return-mode, calibration, and time-source contracts.
+
 ## Network Settings
 
 ### IP-Based Sensors
@@ -60,7 +65,7 @@ The name of the CAN interface the sensor is connected to. Find available interfa
 
 #### `filters`
 
-A string expressing the filters used to accept/reject arriving CAN frames. See [man candump](https://manpages.ubuntu.com/manpages/jammy/man1/candump.1.html) for syntax information.
+A string expressing the filters used to accept/reject arriving CAN frames. See [man candump](https://manpages.debian.org/bookworm/can-utils/candump.1.en.html) for syntax information.
 You can install `candump` via `apt install can-utils`.
 
 ## ROS-Specific Settings

@@ -1,0 +1,67 @@
+name: Seyond Regression
+
+on:
+  pull_request:
+    paths:
+      - src/nebula_seyond/**
+      - src/nebula_core/nebula_core_hw_interfaces/**
+      - .github/docker/seyond-regression.Dockerfile
+      - .github/workflows/seyond-regression.yaml
+  push:
+    branches: [main]
+    paths:
+      - src/nebula_seyond/**
+      - src/nebula_core/nebula_core_hw_interfaces/**
+      - .github/docker/seyond-regression.Dockerfile
+      - .github/workflows/seyond-regression.yaml
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Optional revision override (empty uses the selected workflow revision)
+        required: false
+        type: string
+      ros_distro:
+        description: ROS distribution
+        required: true
+        default: humble
+        type: choice
+        options: [humble, jazzy]
+      repetitions:
+        description: Loopback regression repetitions (1-20)
+        required: true
+        default: "3"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  loopback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - name: Validate repetitions
+        env:
+          REPETITIONS: ${{ inputs.repetitions || '3' }}
+        run: '[[ "$REPETITIONS" =~ ^([1-9]|1[0-9]|20)$ ]]'
+      - name: Build regression image
+        env:
+          ROS_DISTRO: ${{ inputs.ros_distro || 'humble' }}
+        run: docker build --build-arg "ROS_DISTRO=$ROS_DISTRO" -f .github/docker/seyond-regression.Dockerfile -t seyond-regression .
+      - name: Run repeated packet-to-cloud tests
+        env:
+          REPETITIONS: ${{ inputs.repetitions || '3' }}
+        run: |
+          mkdir -p regression-results
+          docker run --rm -e REPETITIONS -v "$PWD/regression-results:/results" seyond-regression
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: seyond-regression-results
+          path: regression-results
+          if-no-files-found: warn
