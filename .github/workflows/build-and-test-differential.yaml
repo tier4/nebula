@@ -294,7 +294,7 @@ jobs:
 
       - name: Find Comment
         if: ${{ steps.generate-infer-summary.outcome == 'success' }}
-        uses: peter-evans/find-comment@v3.1.0
+        uses: peter-evans/find-comment@v4.0.0
         id: find-comment
         with:
           issue-number: ${{ github.event.pull_request.number }}
@@ -304,7 +304,7 @@ jobs:
       # If the comment-id is empty, this creates a new comment
       - name: Post or update PR comment
         if: ${{ steps.generate-infer-summary.outcome == 'success' }}
-        uses: peter-evans/create-or-update-comment@v3.1.0
+        uses: peter-evans/create-or-update-comment@v5.0.0
         with:
           comment-id: ${{ steps.find-comment.outputs.comment-id }}
           issue-number: ${{ github.event.pull_request.number }}

@@ -17,20 +17,42 @@
 #include <rosbag2_storage/serialized_bag_message.hpp>
 
 #include <cstdint>
+#include <type_traits>
+#include <utility>
 
 namespace nebula::ros
 {
 
-#ifdef ROS_DISTRO_HUMBLE
-uint64_t get_timestamp_ns(const rosbag2_storage::SerializedBagMessage & bag_message)
+namespace detail
 {
-  return bag_message.time_stamp;
-}
-#else
-uint64_t get_timestamp_ns(const rosbag2_storage::SerializedBagMessage & bag_message)
+
+template <typename MessageT, typename = void>
+struct HasRecvTimestamp : std::false_type
 {
-  return bag_message.recv_timestamp;
+};
+
+template <typename MessageT>
+struct HasRecvTimestamp<MessageT, std::void_t<decltype(std::declval<MessageT>().recv_timestamp)>>
+: std::true_type
+{
+};
+
+// The receive timestamp is `recv_timestamp` from Iron on and `time_stamp` before that.
+template <typename MessageT>
+uint64_t get_timestamp_ns(const MessageT & bag_message)
+{
+  if constexpr (HasRecvTimestamp<MessageT>::value) {
+    return bag_message.recv_timestamp;
+  } else {
+    return bag_message.time_stamp;
+  }
 }
-#endif
+
+}  // namespace detail
+
+inline uint64_t get_timestamp_ns(const rosbag2_storage::SerializedBagMessage & bag_message)
+{
+  return detail::get_timestamp_ns(bag_message);
+}
 
 }  // namespace nebula::ros
