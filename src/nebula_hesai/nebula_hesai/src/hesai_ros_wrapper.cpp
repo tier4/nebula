@@ -236,18 +236,6 @@ nebula::Status HesaiRosWrapper::declare_and_get_sensor_config_params()
   auto ptp_transport = declare_parameter<std::string>("ptp_transport_type", param_read_only());
   config.ptp_transport_type = drivers::ptp_transport_type_from_string(ptp_transport);
 
-  if (
-    config.ptp_transport_type != drivers::PtpTransportType::L2 &&
-    config.ptp_profile != drivers::PtpProfile::IEEE_1588v2 &&
-    config.ptp_profile != drivers::PtpProfile::UNKNOWN_PROFILE) {
-    RCLCPP_WARN_STREAM(
-      get_logger(), "PTP transport was set to '" << ptp_transport << "' but PTP profile '"
-                                                 << ptp_profile
-                                                 << "' only supports 'L2'. Setting it to 'L2'.");
-    config.ptp_transport_type = drivers::PtpTransportType::L2;
-    set_parameter(rclcpp::Parameter("ptp_transport_type", "L2"));
-  }
-
   auto ptp_switch = declare_parameter<std::string>("ptp_switch_type", param_read_only());
   config.ptp_switch_type = drivers::ptp_switch_type_from_string(ptp_switch);
 
@@ -351,6 +339,16 @@ Status HesaiRosWrapper::validate_and_set_config(
       get_logger(),
       "Invalid PTP Transport Provided. Please use 'udp' or 'l2', 'udp' is only available when "
       "using the '1588v2' PTP Profile");
+    return Status::SENSOR_CONFIG_ERROR;
+  }
+  if (!drivers::is_ptp_transport_type_supported(
+        new_config->ptp_profile, new_config->ptp_transport_type)) {
+    RCLCPP_ERROR_STREAM(
+      get_logger(), "PTP transport '" << new_config->ptp_transport_type
+                                      << "' is not supported by PTP profile '"
+                                      << new_config->ptp_profile
+                                      << "'. Only the '1588v2' profile supports 'UDP', please use "
+                                         "'L2'.");
     return Status::SENSOR_CONFIG_ERROR;
   }
   if (new_config->ptp_switch_type == nebula::drivers::PtpSwitchType::UNKNOWN_SWITCH) {

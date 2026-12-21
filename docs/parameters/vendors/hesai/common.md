@@ -17,6 +17,7 @@ The domain to separate multiple PTP connections over the same link.
 ### `ptp_transport_type`
 
 Whether to use `UDP` or `L2`. For `802.1as` and `automotive`, only `L2` is allowed.
+Nebula does not start with `UDP` and one of these profiles.
 
 ### `ptp_switch_type`
 
