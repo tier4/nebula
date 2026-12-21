@@ -23,18 +23,34 @@ if(DEFINED ENV{ENABLE_AGNOCAST} AND "$ENV{ENABLE_AGNOCAST}" STREQUAL "1")
   # it would reach every consumer: glog's target also links libunwind (glog 0.4, Ubuntu 22.04), and
   # a consumer's calls to _Unwind_Resume can then bind to it while exceptions are raised through
   # libgcc_s. Mixing the two aborts the process.
-  target_link_libraries(nebula_core_ros PUBLIC agnocastlib::agnocast)
+  target_link_libraries(
+    nebula_core_ros
+    PUBLIC agnocastlib::agnocast
+           agnocast_cie_thread_configurator::agnocast_thread_configurator)
 endif()
 
 target_include_directories(
   nebula_core_ros PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
                          $<INSTALL_INTERFACE:include>)
 
+# Everything the public headers include is linked PUBLIC, so that a consumer linking only
+# nebula_core_ros can compile against any of them.
 target_link_libraries(
-  nebula_core_ros PUBLIC rclcpp::rclcpp nebula_core_common::nebula_core_common
-                         rosbag2_storage::rosbag2_storage Boost::headers)
-
-target_link_libraries(nebula_core_ros PUBLIC ${sensor_msgs_TARGETS})
+  nebula_core_ros
+  PUBLIC Boost::headers
+         ${diagnostic_msgs_TARGETS}
+         diagnostic_updater::diagnostic_updater
+         ${geometry_msgs_TARGETS}
+         message_filters::message_filters
+         nebula_core_common::nebula_core_common
+         rclcpp::rclcpp
+         rcpputils::rcpputils
+         rosbag2_storage::rosbag2_storage
+         ${sensor_msgs_TARGETS}
+         ${std_msgs_TARGETS}
+         sync_tooling_msgs::sync_tooling_msgs
+         tf2::tf2
+         tf2_ros::tf2_ros)
 
 install(
   TARGETS nebula_core_ros
@@ -45,7 +61,6 @@ install(DIRECTORY include/${PROJECT_NAME}/ DESTINATION include/${PROJECT_NAME})
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
   find_package(ament_cmake_gtest REQUIRED)
-  find_package(rcpputils REQUIRED)
 
   ament_lint_auto_find_test_dependencies()
 
@@ -57,8 +72,7 @@ if(BUILD_TESTING)
                         nebula_core_common::nebula_core_common rcpputils::rcpputils)
 
   ament_add_gtest(test_severity_latch test/test_severity_latch.cpp)
-  target_link_libraries(test_severity_latch nebula_core_ros
-                        diagnostic_updater::diagnostic_updater)
+  target_link_libraries(test_severity_latch nebula_core_ros)
 endif()
 
 ament_export_include_directories("include/${PROJECT_NAME}")
@@ -77,11 +91,24 @@ install(
 
 install(DIRECTORY templates DESTINATION share/${PROJECT_NAME})
 
-ament_export_dependencies(Boost diagnostic_msgs diagnostic_updater
-                          nebula_core_common rclcpp rosbag2_storage sensor_msgs)
+ament_export_dependencies(
+  Boost
+  diagnostic_msgs
+  diagnostic_updater
+  geometry_msgs
+  message_filters
+  nebula_core_common
+  rclcpp
+  rcpputils
+  rosbag2_storage
+  sensor_msgs
+  std_msgs
+  sync_tooling_msgs
+  tf2
+  tf2_ros)
 
 if(DEFINED ENV{ENABLE_AGNOCAST} AND "$ENV{ENABLE_AGNOCAST}" STREQUAL "1")
-  ament_export_dependencies(agnocastlib glog)
+  ament_export_dependencies(agnocastlib agnocast_cie_thread_configurator glog)
 endif()
 
 ament_package()
