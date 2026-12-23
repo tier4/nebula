@@ -146,6 +146,28 @@ TEST_F(TestRobosenseHwInterface, TestInfoPacketCallback)
   if (mock_fd_ != -1) close(mock_fd_);
 }
 
+TEST_F(TestRobosenseHwInterface, TestStopEndsCallbacks)
+{
+  EXPECT_EQ(hw_interface_->sensor_interface_start(), nebula::Status::OK);
+  EXPECT_EQ(hw_interface_->info_interface_start(), nebula::Status::OK);
+
+  std::atomic_int callbacks{0};
+  hw_interface_->register_scan_callback([&](std::vector<uint8_t> &) { ++callbacks; });
+  hw_interface_->register_info_callback([&](std::vector<uint8_t> &) { ++callbacks; });
+
+  EXPECT_EQ(hw_interface_->sensor_interface_stop(), nebula::Status::OK);
+  const int callbacks_at_stop = callbacks;
+
+  setup_mock_sender(config_->data_port, config_->data_port);
+  for (int i = 0; i < 5; ++i) {
+    send_mock_payload();
+    std::this_thread::sleep_for(10ms);
+  }
+
+  EXPECT_EQ(callbacks, callbacks_at_stop);
+  if (mock_fd_ != -1) close(mock_fd_);
+}
+
 int main(int argc, char * argv[])
 {
   ::testing::InitGoogleTest(&argc, argv);
