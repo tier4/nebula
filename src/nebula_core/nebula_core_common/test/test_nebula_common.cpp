@@ -126,7 +126,7 @@ TEST(NebulaCommonTest, ReturnModeStreamingAndParsingCoversSupportedValues)
 
 TEST(NebulaCommonTest, SensorModelStreamingAndStringConversionsRoundTrip)
 {
-  constexpr std::array<std::pair<SensorModel, std::string_view>, 23> streamed_values{{
+  constexpr std::array<std::pair<SensorModel, std::string_view>, 24> streamed_values{{
     {SensorModel::HESAI_PANDAR64, "Pandar64"},
     {SensorModel::HESAI_PANDAR40P, "Pandar40P"},
     {SensorModel::HESAI_PANDAR40M, "Pandar40M"},
@@ -147,6 +147,7 @@ TEST(NebulaCommonTest, SensorModelStreamingAndStringConversionsRoundTrip)
     {SensorModel::ROBOSENSE_HELIOS, "HELIOS"},
     {SensorModel::ROBOSENSE_BPEARL_V3, "BPEARL V3.0"},
     {SensorModel::ROBOSENSE_BPEARL_V4, "BPEARL V4.0"},
+    {SensorModel::ROBOSENSE_FAIRY, "FAIRY"},
     {SensorModel::CONTINENTAL_ARS548, "ARS548"},
     {SensorModel::CONTINENTAL_SRR520, "SRR520"},
     {SensorModel::UNKNOWN, "Sensor Unknown"},
@@ -156,7 +157,7 @@ TEST(NebulaCommonTest, SensorModelStreamingAndStringConversionsRoundTrip)
     EXPECT_EQ(stream_to_string(value), expected_string);
   }
 
-  constexpr std::array<std::pair<std::string_view, SensorModel>, 22> canonical_round_trips{{
+  constexpr std::array<std::pair<std::string_view, SensorModel>, 23> canonical_round_trips{{
     {"Pandar64", SensorModel::HESAI_PANDAR64},
     {"Pandar40P", SensorModel::HESAI_PANDAR40P},
     {"Pandar40M", SensorModel::HESAI_PANDAR40M},
@@ -177,6 +178,7 @@ TEST(NebulaCommonTest, SensorModelStreamingAndStringConversionsRoundTrip)
     {"Helios", SensorModel::ROBOSENSE_HELIOS},
     {"Bpearl_V3", SensorModel::ROBOSENSE_BPEARL_V3},
     {"Bpearl_V4", SensorModel::ROBOSENSE_BPEARL_V4},
+    {"Fairy", SensorModel::ROBOSENSE_FAIRY},
     {"ARS548", SensorModel::CONTINENTAL_ARS548},
     {"SRR520", SensorModel::CONTINENTAL_SRR520},
   }};
