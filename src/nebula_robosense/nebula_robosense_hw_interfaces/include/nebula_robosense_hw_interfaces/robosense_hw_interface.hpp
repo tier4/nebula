@@ -65,6 +65,11 @@ public:
   /// @return Resulting status
   Status info_interface_start();
 
+  /// @brief Stop receiving data and info packets. Joins the receiver threads, so no callback runs
+  /// after this returns.
+  /// @return Resulting status
+  Status sensor_interface_stop();
+
   /// @brief Setting sensor configuration
   /// @param sensor_configuration SensorConfiguration for this interface
   /// @return Resulting status

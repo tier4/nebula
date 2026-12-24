@@ -49,7 +49,13 @@ class RobosenseRosWrapper final : public rclcpp::Node
 {
 public:
   explicit RobosenseRosWrapper(const rclcpp::NodeOptions & options);
-  ~RobosenseRosWrapper() noexcept {};
+  /// The receiver threads call back into this node, so they are stopped before any member is
+  /// destroyed
+  ~RobosenseRosWrapper() noexcept override
+  {
+    if (!hw_interface_wrapper_) return;
+    hw_interface_wrapper_->hw_interface()->sensor_interface_stop();
+  };
 
   /// @brief Get current status of this driver
   /// @return Current status
