@@ -94,7 +94,6 @@ void Vlp16Decoder::reset_overflow(double time_stamp)
 {
   if (overflow_pc_->size() == 0) {
     scan_timestamp_ = -1;
-    overflow_pc_->reserve(max_pts_);
     return;
   }
 
@@ -107,7 +106,6 @@ void Vlp16Decoder::reset_overflow(double time_stamp)
   if (time_stamp - last_overflow_time_stamp > 0.05) {
     scan_timestamp_ = -1;
     overflow_pc_->clear();
-    overflow_pc_->reserve(max_pts_);
     return;
   }
 
@@ -129,7 +127,6 @@ void Vlp16Decoder::reset_overflow(double time_stamp)
   // When there is overflow, the timestamp becomes the overflow packets' one
   scan_timestamp_ = last_block_timestamp_;
   overflow_pc_->clear();
-  overflow_pc_->reserve(max_pts_);
 }
 
 PacketDecodeStatus Vlp16Decoder::unpack(const std::vector<uint8_t> & packet, double packet_seconds)
