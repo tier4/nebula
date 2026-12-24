@@ -35,6 +35,14 @@ target_link_libraries(
          nebula_core_decoders::nebula_core_decoders
          Boost::headers)
 
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+
+  ament_add_gtest(test_fairy tests/test_fairy.cpp)
+  target_link_libraries(test_fairy nebula_robosense_decoders
+                        nebula_robosense_decoders_info)
+endif()
+
 install(TARGETS nebula_robosense_decoders
         EXPORT export_nebula_robosense_decoders)
 install(TARGETS nebula_robosense_decoders_info
