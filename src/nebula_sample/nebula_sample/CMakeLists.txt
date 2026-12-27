@@ -60,3 +60,13 @@ ament_export_dependencies(
   std_msgs)
 
 ament_package()
+
+if(BUILD_TESTING)
+  find_package(ament_lint_auto REQUIRED)
+  ament_lint_auto_find_test_dependencies()
+
+  find_package(ament_cmake_gtest REQUIRED)
+
+  ament_add_gtest(test_sample_ros_wrapper test/test_sample_ros_wrapper.cpp)
+  target_link_libraries(test_sample_ros_wrapper sample_ros_wrapper)
+endif()
