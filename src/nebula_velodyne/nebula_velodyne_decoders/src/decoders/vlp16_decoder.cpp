@@ -314,7 +314,7 @@ PacketDecodeStatus Vlp16Decoder::unpack(const std::vector<uint8_t> & packet, dou
                 current_point.return_type = return_type;
                 current_point.channel = corrections.laser_ring;
                 current_point.azimuth = azimuth_rad(azimuth_corrected);
-                current_point.elevation = sin_vert_angle;
+                current_point.elevation = corrections.vert_correction;
                 auto point_ts = block_timestamp - scan_timestamp_ + point_time_offset;
                 if (point_ts < 0) point_ts = 0;
                 current_point.time_stamp = static_cast<uint32_t>(point_ts * 1e9);
