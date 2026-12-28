@@ -438,11 +438,14 @@ bool ContinentalARS548Decoder::parse_objects_list_packet(
     object_msg.absolute_acceleration_covariance_xy =
       object.dynamics_abs_accel_covariance_xy.value();
 
-    object_msg.relative_velocity.x = object.dynamics_rel_accel_x.value();
-    object_msg.relative_velocity.y = object.dynamics_rel_accel_y.value();
-    object_msg.relative_velocity_std.x = object.dynamics_rel_accel_x_std.value();
-    object_msg.relative_velocity_std.y = object.dynamics_rel_accel_y_std.value();
-    object_msg.relative_velocity_covariance_xy = object.dynamics_rel_accel_covariance_xy.value();
+    object_msg.relative_acceleration.x = static_cast<double>(object.dynamics_rel_accel_x.value());
+    object_msg.relative_acceleration.y = static_cast<double>(object.dynamics_rel_accel_y.value());
+    object_msg.relative_acceleration_std.x =
+      static_cast<double>(object.dynamics_rel_accel_x_std.value());
+    object_msg.relative_acceleration_std.y =
+      static_cast<double>(object.dynamics_rel_accel_y_std.value());
+    object_msg.relative_acceleration_covariance_xy =
+      object.dynamics_rel_accel_covariance_xy.value();
 
     object_msg.orientation_rate_mean = object.dynamics_orientation_rate_mean.value();
     object_msg.orientation_rate_std = object.dynamics_orientation_rate_std.value();
