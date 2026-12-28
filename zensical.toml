@@ -17,6 +17,7 @@ nav = [
   { "Usage" = [
     { "Usage" = "usage.md" },
     { "Seyond LiDARs" = "seyond_lidars.md" },
+    { "Seyond Configuration" = "seyond_configuration.md" },
   ] },
   { "Parameters" = [
     { "Common Parameters" = "parameters.md" },
