@@ -139,12 +139,12 @@ publishes, and an unsupported value is refused before any command is sent. A
 sensor acknowledges settings it then ignores, so a readback alone does not show
 that a setting took effect.
 
-| Model         | Frame rate (Hz) | Returns                         | Time sync      | ROI centre             |
-| ------------- | --------------- | ------------------------------- | -------------- | ---------------------- |
-| FalconK       | 10              | Single, Dual, StrongestFurthest | Host, PTP, NTP | H [-20, 20], V [-6, 6] |
-| RobinW        | 10-20           | Single, Dual, StrongestFurthest | Host, PTP      | no published limit     |
-| RobinE1X      | 10              | Single, Dual, StrongestFurthest | Host, PTP      | no published limit     |
-| HummingbirdD1 | 10              | Single                          | Host, PTP      | no published limit     |
+| Model         | Frame rate (Hz) | Returns                         | Time sync      | ROI centre             | Frame sync    |
+| ------------- | --------------- | ------------------------------- | -------------- | ---------------------- | ------------- |
+| FalconK       | 10              | Single, Dual, StrongestFurthest | Host, PTP, NTP | H [-20, 20], V [-6, 6] | not described |
+| RobinW        | 10-20           | Single, Dual, StrongestFurthest | Host, PTP      | no published limit     | yes           |
+| RobinE1X      | 10              | Single, Dual, StrongestFurthest | Host, PTP      | no published limit     | yes           |
+| HummingbirdD1 | 10              | Single                          | Host, PTP      | no published limit     | yes           |
 
 Every rate comes from that model's own published document: the Falcon Kinetic and
 Robin-W datasheets and the Robin E1X Plus and Hummingbird D1 manuals. Robin-W is the
@@ -160,7 +160,8 @@ sent. Every model's wire format carries an ROI centre, but only FalconK publishe
 how far it travels; no bound is invented for the others, which accept any finite
 angle and leave the decision to the device.
 
-Frame rate `0` leaves the device unchanged, as does ROI centre `10000`. These limits are the published ones, not
+Frame rate `0` leaves the device unchanged, as does ROI centre `10000` and
+`frame_sync_target_time` `-1`. These limits are the published ones, not
 your unit's: confirm each against its firmware by readback and acceptance testing.
 
 Every model's frame rate lives in one internal-config key, following the SDK:
@@ -209,6 +210,61 @@ lost; raw control status is also exposed.
 Selecting PTP is not proof of synchronization. Device configuration readback,
 clock convergence, timestamp accuracy, and lock loss/recovery require acceptance
 testing on each device and firmware. Host synchronization is a separate concern.
+
+## Frame synchronization
+
+Frame synchronization is a separate mechanism from clock synchronization, and the
+two are easy to confuse. PTP decides what time the sensor thinks it is;
+`frame_sync` decides _when in that time_ each frame starts. A free-running sensor
+can report a locked frame-sync loop, and a PTP-locked sensor need not have one.
+
+`frame_sync_target_time` sets the millisecond of every 100 ms window that the
+start of a frame locks to: `0` gives 100 ms, 200 ms, ..., and `50` gives 50 ms,
+150 ms, .... Once the sensor's clock is PTP-locked those are instants of PTP time,
+so several sensors given the same target time start their frames together, which
+is what makes their clouds combinable; give them different target times to stagger
+them instead. `-1`, the default, sends nothing, because frame synchronization is
+persistent device state that the driver has no business overwriting on a sensor
+somebody has already configured.
+
+`frame_sync_h_angle` and `frame_sync_v_angle` say _where in the scan_ the lock is
+applied, and they usually matter. A frame's timestamp is the moment its first
+column is scanned, at the leading edge of the field of view, but the lock is
+applied where the scan crosses these angles, which default to the centre. Seyond
+measured a RobinE1X whose frames were a steady 65.8 ms late for exactly this
+reason, and that went away once the angle was set to the leading edge, -60
+degrees. The right value is a property of the model's field of view, so it has no
+useful default here and no published travel; the driver refuses only a value that
+names no direction at all.
+
+`frame_sync_precision` is a tolerance the sensor aims for rather than an error it
+reports. Seyond recommends 0.5 ms and gives 3 ms as the maximum.
+
+The driver writes all four through the vendor's single HTTP `set_target_sync`
+command, which names its fields the same way for every model and persists the
+setting across a power cycle. It reads the current setting back first and writes
+only when something differs, and it reads it from the section that model actually
+uses: `frame_sync` on HummingbirdD1, `frame_sync_w` with different key names on
+RobinW and RobinE1X. Nothing describes the feature for FalconK, so asking for it
+there is refused rather than sent and believed.
+
+Whether the loop has locked is published as the `frame_sync_locked` diagnostic
+key, read from the flag the sensor sets in every data packet. It is reported
+whatever the configuration, and raises a warning only where frame synchronization
+was actually asked for.
+
+Seyond has confirmed this HTTP path on both model families: on RobinE1X, where
+writing the same angle over TCP was shown to have no effect, and on
+HummingbirdD1, which they tested directly, where the command takes effect
+immediately with no reboot. They recommend HTTP for writing settings to the
+Robin E series generally, because some values written over TCP silently fail to
+apply and frame synchronization is one of them. Either transport can read the
+setting back, which is what the driver does over TCP.
+
+One thing is still worth confirming on your own hardware: the vendor's own
+command sends unescaped JSON in the query string, and the driver matches it
+rather than percent-encoding, on the evidence that this firmware does not rely
+on URL decoding.
 
 ## Outputs and Limits
 
