@@ -74,6 +74,18 @@
         "vertical_roi": {
           "$ref": "lidar_seyond.json#/definitions/vertical_roi"
         },
+        "frame_sync_target_time": {
+          "$ref": "lidar_seyond.json#/definitions/frame_sync_target_time"
+        },
+        "frame_sync_h_angle": {
+          "$ref": "lidar_seyond.json#/definitions/frame_sync_h_angle"
+        },
+        "frame_sync_v_angle": {
+          "$ref": "lidar_seyond.json#/definitions/frame_sync_v_angle"
+        },
+        "frame_sync_precision": {
+          "$ref": "lidar_seyond.json#/definitions/frame_sync_precision"
+        },
         "udp_source_port": {
           "$ref": "lidar_seyond.json#/definitions/udp_source_port"
         },

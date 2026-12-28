@@ -24,3 +24,4 @@
     frame_rate: 0.0
     horizontal_roi: 10000.0
     vertical_roi: 10000.0
+    frame_sync_target_time: -1

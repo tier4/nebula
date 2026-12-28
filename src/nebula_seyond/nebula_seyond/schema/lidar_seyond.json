@@ -119,6 +119,38 @@
       "readOnly": true,
       "description": "Hardware diagnostic polling interval in milliseconds; active setup only."
     },
+    "frame_sync_target_time": {
+      "type": "integer",
+      "minimum": -1,
+      "maximum": 99,
+      "default": -1,
+      "description": "Millisecond of every 100 ms window that the start of each frame locks to, so 0 gives 100 ms, 200 ms, ... and 50 gives 50 ms, 150 ms, .... Once the sensor's clock is PTP-locked those are PTP instants, which is what lets several sensors be combined. Use -1 to leave the sensor's frame synchronization alone: it is persistent device state.",
+      "readOnly": false
+    },
+    "frame_sync_h_angle": {
+      "type": "number",
+      "minimum": -180,
+      "maximum": 180,
+      "default": 0,
+      "description": "Horizontal angle in degrees at which the frame-start lock is applied. A frame's timestamp is the moment its first column is scanned, at the leading edge of the field of view, so aligning the timestamp means naming that edge rather than the default centre. Ignored while frame_sync_target_time is -1.",
+      "readOnly": false
+    },
+    "frame_sync_v_angle": {
+      "type": "number",
+      "minimum": -180,
+      "maximum": 180,
+      "default": 0,
+      "description": "Vertical angle in degrees at which the frame-start lock is applied. Ignored while frame_sync_target_time is -1.",
+      "readOnly": false
+    },
+    "frame_sync_precision": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 3,
+      "default": 0.5,
+      "description": "Frame-sync tolerance in milliseconds: a target the sensor aims for, not a measured error. Seyond recommends 0.5 and gives 3 as the maximum.",
+      "readOnly": false
+    },
     "recovery_timeout": {
       "type": "number",
       "exclusiveMinimum": 0,

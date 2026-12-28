@@ -312,6 +312,12 @@ void SeyondRosWrapper::diagnose_packets(diagnostic_updater::DiagnosticStatusWrap
   const auto sync_type = telemetry.timestamp_sync_type.load();
   diagnostics.add("timestamp_sync_type", static_cast<int>(sync_type));
   diagnostics.add("ptp_locked", sync_type == k_ptp_locked);
+  // The sensor's frame-start lock is independent of its clock lock, so it is
+  // reported separately and only judged where frame sync was actually asked for.
+  const bool frame_sync_requested =
+    config_.frame_sync.target_time != nebula::drivers::k_seyond_frame_sync_unchanged;
+  const bool frame_sync_locked = telemetry.frame_sync_locked.load();
+  diagnostics.add("frame_sync_locked", frame_sync_locked);
   diagnostics.add("discarded_scans", telemetry.discarded_scans.load());
   previous_packet_count_ = count;
   previous_rejected_packet_count_ = rejected;
@@ -335,6 +341,8 @@ void SeyondRosWrapper::diagnose_packets(diagnostic_updater::DiagnosticStatusWrap
                          : sync_type == k_ptp_lost       ? "PTP lost"
                                                          : "PTP not active";
     diagnostics.summary(Level::WARN, state);
+  } else if (frame_sync_requested && !frame_sync_locked) {
+    diagnostics.summary(Level::WARN, "Frame synchronization configured but not locked");
   } else {
     diagnostics.summary(Level::OK, "receiving data packets");
   }
@@ -466,6 +474,18 @@ rcl_interfaces::msg::SetParametersResult SeyondRosWrapper::on_parameter_change(
     get_param(parameters, "frame_rate", candidate.frame_rate);
     get_param(parameters, "horizontal_roi", candidate.horizontal_roi);
     get_param(parameters, "vertical_roi", candidate.vertical_roi);
+    int64_t frame_sync_target_time = candidate.frame_sync.target_time;
+    if (get_param(parameters, "frame_sync_target_time", frame_sync_target_time)) {
+      if (
+        frame_sync_target_time < nebula::drivers::k_seyond_frame_sync_unchanged ||
+        frame_sync_target_time > nebula::drivers::k_seyond_frame_sync_max_target_time) {
+        throw std::invalid_argument("frame_sync_target_time must be -1, or 0 to 99");
+      }
+      candidate.frame_sync.target_time = static_cast<int>(frame_sync_target_time);
+    }
+    get_param(parameters, "frame_sync_h_angle", candidate.frame_sync.h_angle);
+    get_param(parameters, "frame_sync_v_angle", candidate.frame_sync.v_angle);
+    get_param(parameters, "frame_sync_precision", candidate.frame_sync.precision);
     if (!nebula::drivers::valid_seyond_control_settings(candidate)) {
       throw std::invalid_argument("Invalid Seyond control settings");
     }
@@ -618,6 +638,10 @@ void SeyondRosWrapper::declare_parameters()
   declare_parameter<double>("frame_rate", 0.0, param_read_write());
   declare_parameter<double>("horizontal_roi", 10000.0, param_read_write());
   declare_parameter<double>("vertical_roi", 10000.0, param_read_write());
+  declare_parameter<int>("frame_sync_target_time", -1, param_read_write());
+  declare_parameter<double>("frame_sync_h_angle", 0.0, param_read_write());
+  declare_parameter<double>("frame_sync_v_angle", 0.0, param_read_write());
+  declare_parameter<double>("frame_sync_precision", 0.5, param_read_write());
   declare_parameter<std::string>("calibration_file", "", descriptor);
   declare_parameter<int>("diag_span", 1000, descriptor);
   declare_parameter<double>("recovery_timeout", 10.0, descriptor);
@@ -666,6 +690,16 @@ void SeyondRosWrapper::get_parameters()
   config_.frame_rate = get_parameter("frame_rate").as_double();
   config_.horizontal_roi = get_parameter("horizontal_roi").as_double();
   config_.vertical_roi = get_parameter("vertical_roi").as_double();
+  const auto target_time = get_parameter("frame_sync_target_time").as_int();
+  if (
+    target_time < nebula::drivers::k_seyond_frame_sync_unchanged ||
+    target_time > nebula::drivers::k_seyond_frame_sync_max_target_time) {
+    throw std::invalid_argument("frame_sync_target_time must be -1 to leave it alone, or 0 to 99");
+  }
+  config_.frame_sync.target_time = static_cast<int>(target_time);
+  config_.frame_sync.h_angle = get_parameter("frame_sync_h_angle").as_double();
+  config_.frame_sync.v_angle = get_parameter("frame_sync_v_angle").as_double();
+  config_.frame_sync.precision = get_parameter("frame_sync_precision").as_double();
   if (!nebula::drivers::valid_seyond_control_settings(config_)) {
     throw std::invalid_argument("Invalid Seyond control settings");
   }

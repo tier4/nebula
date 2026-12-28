@@ -82,6 +82,13 @@
           "description": "Requested hardware ROI vertical center angle in degrees. Use 10000 to leave it unchanged. Falcon Kinetic manual 3.3.5.",
           "readOnly": false
         },
+        "frame_sync_target_time": {
+          "type": "integer",
+          "const": -1,
+          "default": -1,
+          "description": "No Seyond source describes frame synchronization for this model, so it can only be left alone.",
+          "readOnly": true
+        },
         "udp_source_port": {
           "$ref": "lidar_seyond.json#/definitions/udp_source_port"
         },

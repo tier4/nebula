@@ -448,6 +448,91 @@ TEST_P(PacketDiagnosticsTest, ReportsWireStatusAndReturnsToHealthyAfterFaultClea
   EXPECT_TRUE(await_status(0, "receiving data packets")) << observed.message;
 }
 
+TEST_F(PacketDiagnosticsTest, FrameSyncLockIsReportedAndOnlyJudgedWhenItWasAskedFor)
+{
+  // The sensor's frame-start lock is independent of its clock lock, so a
+  // PTP-locked sensor that is not frame-locked must still be called out, but
+  // only where frame synchronization was actually configured.
+  for (const bool requested : {false, true}) {
+    const auto ns = "/seyond_frame_sync_" + std::to_string(getpid()) + (requested ? "_on" : "_off");
+    rclcpp::NodeOptions options;
+    options.arguments({"--ros-args", "-r", "__ns:=" + ns});
+    options.append_parameter_override("launch_hw", false);
+    options.append_parameter_override("setup_sensor", false);
+    // RobinW rather than HummingbirdD1: both support frame sync, but Hummingbird
+    // streams compact items whose decoding needs a downloaded angle table, which
+    // would fail the status ahead of the rung under test.
+    options.append_parameter_override("sensor_model", "RobinW");
+    options.append_parameter_override("time_sync", "PTP");
+    options.append_parameter_override("frame_sync_target_time", requested ? 0 : -1);
+    options.append_parameter_override("diagnostic_updater.period", 0.02);
+    auto wrapper = std::make_shared<nebula::ros::SeyondRosWrapper>(options);
+    auto probe = std::make_shared<rclcpp::Node>("frame_sync_probe", ns);
+    auto publisher = probe->create_publisher<nebula_msgs::msg::NebulaPackets>(
+      "seyond_packets", rclcpp::SensorDataQoS());
+    diagnostic_msgs::msg::DiagnosticStatus observed;
+    auto subscription = probe->create_subscription<diagnostic_msgs::msg::DiagnosticArray>(
+      "/diagnostics", 10, [&](const diagnostic_msgs::msg::DiagnosticArray & array) {
+        for (const auto & status : array.status) {
+          if (status.name == ns + "/seyond_ros_wrapper: seyond_packets") observed = status;
+        }
+      });
+    rclcpp::executors::SingleThreadedExecutor executor;
+    executor.add_node(wrapper->get_node_base_interface());
+    executor.add_node(probe);
+
+    auto packets = make_packets("RobinW", 1);
+    auto set_lock = [&](bool locked) {
+      auto & data = packets.packets.front().data;
+      auto * header = reinterpret_cast<SeyondFalconDataPacket *>(data.data());
+      header->common.timestamp_sync_type = 7;
+      header->frame_sync_locked = locked;
+      header->common.checksum = nebula::drivers::seyond_packet_checksum(data.data(), data.size());
+    };
+    auto await_status = [&](int expected_level, const std::string & expected_message) {
+      const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+      while (std::chrono::steady_clock::now() < deadline) {
+        publisher->publish(packets);
+        executor.spin_some();
+        if (observed.level == expected_level && observed.message == expected_message) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      }
+      return false;
+    };
+
+    set_lock(false);
+    const char * unlocked_message =
+      requested ? "Frame synchronization configured but not locked" : "receiving data packets";
+    ASSERT_TRUE(await_status(requested ? 1 : 0, unlocked_message))
+      << "requested=" << requested << ' ' << observed.message;
+
+    // The flag itself is published either way, so it can be watched before it
+    // is being enforced. Wait for the value rather than reading whichever status
+    // last arrived: with nothing being enforced the summary never changes, so a
+    // status published before the lock was set would still satisfy the message.
+    auto await_locked_value = [&](const char * expected) {
+      const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+      while (std::chrono::steady_clock::now() < deadline) {
+        publisher->publish(packets);
+        executor.spin_some();
+        const auto key = std::find_if(
+          observed.values.begin(), observed.values.end(),
+          [](const diagnostic_msgs::msg::KeyValue & value) {
+            return value.key == "frame_sync_locked";
+          });
+        if (key != observed.values.end() && key->value == expected) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      }
+      return false;
+    };
+    EXPECT_TRUE(await_locked_value("False")) << "requested=" << requested;
+
+    set_lock(true);
+    ASSERT_TRUE(await_status(0, "receiving data packets")) << observed.message;
+    EXPECT_TRUE(await_locked_value("True")) << "requested=" << requested;
+  }
+}
+
 INSTANTIATE_TEST_SUITE_P(
   WireStates, PacketDiagnosticsTest,
   ::testing::Values(

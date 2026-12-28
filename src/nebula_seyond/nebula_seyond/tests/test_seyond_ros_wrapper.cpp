@@ -209,6 +209,62 @@ TEST_P(SeyondRosWrapperTest, InvalidRuntimeBatchesLeaveAllParametersUnchanged)
       .successful);
 }
 
+TEST_P(SeyondRosWrapperTest, FrameSyncIsRefusedOutsideItsWindowAndOffUnsupportedModels)
+{
+  const bool supported = GetParam() != "FalconK";
+
+  // Nothing is asked for by default, which is what leaves a configured sensor
+  // as it is, so every model accepts the default.
+  EXPECT_NO_THROW(std::make_shared<nebula::ros::SeyondRosWrapper>(options()));
+
+  // One 100 ms window, and nothing outside it. -1 means "leave it alone" and is
+  // accepted everywhere; anything else needs a model the vendor describes.
+  for (auto [target_time, in_window] :
+       {std::pair{-1, true}, std::pair{0, true}, std::pair{50, true}, std::pair{99, true},
+        std::pair{100, false}, std::pair{-2, false}}) {
+    auto settings = options();
+    settings.append_parameter_override("frame_sync_target_time", target_time);
+    const bool accepted = in_window && (supported || target_time == -1);
+    if (accepted) {
+      EXPECT_NO_THROW(std::make_shared<nebula::ros::SeyondRosWrapper>(settings)) << target_time;
+    } else {
+      EXPECT_THROW(std::make_shared<nebula::ros::SeyondRosWrapper>(settings), std::invalid_argument)
+        << target_time;
+    }
+  }
+
+  if (!supported) return;
+
+  // Seyond gives 3 ms as the maximum tolerance and recommends 0.5.
+  for (auto [precision, accepted] :
+       {std::pair{0.5, true}, std::pair{3.0, true}, std::pair{3.5, false}, std::pair{0.0, false}}) {
+    auto settings = options();
+    settings.append_parameter_override("frame_sync_target_time", 0);
+    settings.append_parameter_override("frame_sync_precision", precision);
+    if (accepted) {
+      EXPECT_NO_THROW(std::make_shared<nebula::ros::SeyondRosWrapper>(settings)) << precision;
+    } else {
+      EXPECT_THROW(std::make_shared<nebula::ros::SeyondRosWrapper>(settings), std::invalid_argument)
+        << precision;
+    }
+  }
+
+  // The lock angles have no published travel, so a real angle is accepted and
+  // only a value that names no direction is refused.
+  for (auto [angle, accepted] :
+       {std::pair{-90.0, true}, std::pair{-60.0, true}, std::pair{181.0, false}}) {
+    auto settings = options();
+    settings.append_parameter_override("frame_sync_target_time", 0);
+    settings.append_parameter_override("frame_sync_h_angle", angle);
+    if (accepted) {
+      EXPECT_NO_THROW(std::make_shared<nebula::ros::SeyondRosWrapper>(settings)) << angle;
+    } else {
+      EXPECT_THROW(std::make_shared<nebula::ros::SeyondRosWrapper>(settings), std::invalid_argument)
+        << angle;
+    }
+  }
+}
+
 TEST_P(SeyondRosWrapperTest, ControlSettingsFollowThisModelsPublishedLimits)
 {
   // A rate this model publishes is accepted; one just outside it is not, even
