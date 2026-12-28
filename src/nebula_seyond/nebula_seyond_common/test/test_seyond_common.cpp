@@ -105,7 +105,7 @@ TEST(SeyondConfiguration, JsonRoundTripAndIntegerBoundaryRejections)
   auto defaults = original;
   for (const auto & field :
        {"return_mode", "reflectance_mode", "sync_mode", "frame_rate", "horizontal_roi",
-        "vertical_roi"})
+        "vertical_roi", "frame_sync"})
     defaults.erase(field);
   for (const auto & field :
        {"netmask", "gateway", "udp_message_port", "udp_status_port", "udp_source_port",
@@ -238,6 +238,60 @@ TEST(SeyondConfiguration, OnlyFalconPublishesRoiTravelAndItIsEnforced)
     config.horizontal_roi = 45.0;
     config.vertical_roi = -30.0;
     EXPECT_TRUE(valid_seyond_control_settings(config)) << model;
+  }
+}
+
+TEST(SeyondConfiguration, FrameSyncIsOnlyAcceptedWhereTheVendorDescribesIt)
+{
+  // Seyond's 2026-09-18 frame-sync test report covers RobinW and HummingbirdD1,
+  // and Seyond demonstrated RobinE1X in December 2026. Nothing describes FalconK.
+  for (auto [model, supported] :
+       {std::tuple{SeyondSensorModel::FALCON_K, false},
+        std::tuple{SeyondSensorModel::ROBIN_W, true},
+        std::tuple{SeyondSensorModel::ROBIN_E1X, true},
+        std::tuple{SeyondSensorModel::HUMMINGBIRD_D1, true}}) {
+    SeyondSensorConfiguration config;
+    config.sensor_model = model;
+
+    // Leaving it alone is valid everywhere, including where it is unsupported.
+    EXPECT_EQ(config.frame_sync.target_time, k_seyond_frame_sync_unchanged);
+    EXPECT_TRUE(valid_seyond_control_settings(config)) << model;
+
+    config.frame_sync.target_time = 0;
+    EXPECT_EQ(valid_seyond_control_settings(config), supported) << model;
+  }
+
+  SeyondSensorConfiguration config;
+  config.sensor_model = SeyondSensorModel::HUMMINGBIRD_D1;
+
+  // One whole 100 ms window, and nothing outside it.
+  for (auto [target_time, accepted] :
+       {std::tuple{0, true}, std::tuple{50, true}, std::tuple{99, true}, std::tuple{100, false},
+        std::tuple{-2, false}}) {
+    config.frame_sync.target_time = target_time;
+    EXPECT_EQ(valid_seyond_control_settings(config), accepted) << target_time;
+  }
+
+  // Seyond: 0.5 ms recommended, 3 ms the maximum configurable value.
+  config.frame_sync.target_time = 0;
+  for (auto [precision, accepted] :
+       {std::tuple{0.5, true}, std::tuple{3.0, true}, std::tuple{3.01, false},
+        std::tuple{0.0, false}, std::tuple{-1.0, false}}) {
+    config.frame_sync.precision = precision;
+    EXPECT_EQ(valid_seyond_control_settings(config), accepted) << precision;
+  }
+
+  // The lock angles have no published travel, so only nonsense is refused.
+  config.frame_sync.precision = 0.5;
+  for (auto [angle, accepted] :
+       {std::tuple{-90.0, true}, std::tuple{-60.0, true}, std::tuple{180.0, true},
+        std::tuple{180.1, false}, std::tuple{std::numeric_limits<double>::quiet_NaN(), false}}) {
+    config.frame_sync.h_angle = angle;
+    EXPECT_EQ(valid_seyond_control_settings(config), accepted) << angle;
+    config.frame_sync.h_angle = 0.0;
+    config.frame_sync.v_angle = angle;
+    EXPECT_EQ(valid_seyond_control_settings(config), accepted) << angle;
+    config.frame_sync.v_angle = 0.0;
   }
 }
 

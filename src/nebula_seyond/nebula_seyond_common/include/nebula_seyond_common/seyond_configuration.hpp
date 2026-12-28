@@ -87,6 +87,68 @@ inline void from_json(const nlohmann::json & j, SeyondConnectionConfiguration & 
       static_cast<uint16_t>(seyond_checked_json_integer(j.at("udp_source_port"), 0, 65535));
 }
 
+/// @brief Frame-start synchronization settings.
+///
+/// The sensor locks the start of every frame to `target_time` milliseconds past
+/// each 100 ms boundary of its own clock, which is PTP time once PTP is locked.
+/// Several sensors given the same target time therefore start their frames
+/// together, which is what makes their clouds combinable.
+///
+/// A frame's timestamp is the moment its first column is scanned, at the leading
+/// edge of the field of view, but the lock is applied where the scan crosses
+/// `h_angle`/`v_angle`. Aligning the timestamp itself therefore means naming the
+/// leading edge: Seyond measured a 65.8 ms offset on a RobinE1X left at the
+/// factory default of 0 degrees, and none once it was told -60.
+struct SeyondFrameSyncConfiguration
+{
+  /// Milliseconds past each 100 ms boundary, or k_seyond_frame_sync_unchanged.
+  int target_time{k_seyond_frame_sync_unchanged};
+  double h_angle{0.0};    ///< Horizontal angle the lock is applied at, in degrees.
+  double v_angle{0.0};    ///< Vertical angle the lock is applied at, in degrees.
+  double precision{0.5};  ///< Tolerance in milliseconds; the vendor's recommended default.
+};
+
+/// @brief Whether frame-sync settings may be sent to a model.
+///
+/// Leaving frame synchronization alone is always valid, including for a model
+/// with no support for it, because nothing is then sent.
+inline bool valid_seyond_frame_sync(
+  const SeyondFrameSyncConfiguration & frame_sync, bool model_supports_frame_sync)
+{
+  if (frame_sync.target_time == k_seyond_frame_sync_unchanged) return true;
+  if (!model_supports_frame_sync) return false;
+  if (frame_sync.target_time < 0 || frame_sync.target_time > k_seyond_frame_sync_max_target_time) {
+    return false;
+  }
+  const auto angle_ok = [](double angle) {
+    return std::isfinite(angle) && std::abs(angle) <= k_seyond_frame_sync_max_abs_angle;
+  };
+  return angle_ok(frame_sync.h_angle) && angle_ok(frame_sync.v_angle) &&
+         std::isfinite(frame_sync.precision) && frame_sync.precision > 0.0 &&
+         frame_sync.precision <= k_seyond_frame_sync_max_precision_ms;
+}
+
+/// @brief Serialize SeyondFrameSyncConfiguration to JSON.
+inline void to_json(nlohmann::json & j, const SeyondFrameSyncConfiguration & frame_sync)
+{
+  j["target_time"] = frame_sync.target_time;
+  j["h_angle"] = frame_sync.h_angle;
+  j["v_angle"] = frame_sync.v_angle;
+  j["precision"] = frame_sync.precision;
+}
+
+/// @brief Deserialize SeyondFrameSyncConfiguration from JSON.
+inline void from_json(const nlohmann::json & j, SeyondFrameSyncConfiguration & frame_sync)
+{
+  if (j.contains("target_time")) {
+    frame_sync.target_time = static_cast<int>(seyond_checked_json_integer(
+      j.at("target_time"), k_seyond_frame_sync_unchanged, k_seyond_frame_sync_max_target_time));
+  }
+  if (j.contains("h_angle")) j.at("h_angle").get_to(frame_sync.h_angle);
+  if (j.contains("v_angle")) j.at("v_angle").get_to(frame_sync.v_angle);
+  if (j.contains("precision")) j.at("precision").get_to(frame_sync.precision);
+}
+
 /// @brief Sensor-specific configuration for Seyond LiDARs
 struct SeyondSensorConfiguration
 {
@@ -102,6 +164,7 @@ struct SeyondSensorConfiguration
   double frame_rate{0.0};
   double horizontal_roi{k_seyond_roi_unchanged};
   double vertical_roi{k_seyond_roi_unchanged};
+  SeyondFrameSyncConfiguration frame_sync{};
 };
 
 /// Shared control contract, enforced against what the configured model publishes.
@@ -132,7 +195,8 @@ inline bool valid_seyond_control_settings(const SeyondSensorConfiguration & conf
           config.reflectance_mode == SeyondReflectanceMode::INTENSITY ||
           config.reflectance_mode == SeyondReflectanceMode::REFLECTIVITY) &&
          valid_seyond_roi_angle(config.horizontal_roi, caps.max_abs_horizontal_roi) &&
-         valid_seyond_roi_angle(config.vertical_roi, caps.max_abs_vertical_roi);
+         valid_seyond_roi_angle(config.vertical_roi, caps.max_abs_vertical_roi) &&
+         valid_seyond_frame_sync(config.frame_sync, caps.frame_sync);
 }
 
 /// @brief Serialize SeyondSensorConfiguration to JSON.
@@ -149,6 +213,7 @@ inline void to_json(nlohmann::json & j, const SeyondSensorConfiguration & config
   j["frame_rate"] = config.frame_rate;
   j["horizontal_roi"] = config.horizontal_roi;
   j["vertical_roi"] = config.vertical_roi;
+  j["frame_sync"] = config.frame_sync;
 
   nlohmann::json azimuth_fov;
   azimuth_fov["min_deg"] = config.fov.azimuth.start;
@@ -190,6 +255,7 @@ inline void from_json(const nlohmann::json & j, SeyondSensorConfiguration & conf
   if (j.contains("frame_rate")) j.at("frame_rate").get_to(config.frame_rate);
   if (j.contains("horizontal_roi")) j.at("horizontal_roi").get_to(config.horizontal_roi);
   if (j.contains("vertical_roi")) j.at("vertical_roi").get_to(config.vertical_roi);
+  if (j.contains("frame_sync")) j.at("frame_sync").get_to(config.frame_sync);
 
   const auto & fov_json = j.at("fov");
   const auto & azimuth_fov = fov_json.at("azimuth");

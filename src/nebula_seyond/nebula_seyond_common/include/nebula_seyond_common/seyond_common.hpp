@@ -68,6 +68,28 @@ enum class SeyondSyncMode : uint8_t { HOST = 0, PTP = 1, GPS = 2, EXTERNAL_FILE 
 /// @brief The ROI centre value that leaves the sensor's region of interest alone.
 constexpr double k_seyond_roi_unchanged = 10000.0;
 
+/// @brief The frame-sync target time that leaves the sensor's frame synchronization alone.
+///
+/// Frame synchronization is persistent device state, so the driver must be able to
+/// say nothing about it rather than impose a default on a sensor already configured.
+constexpr int k_seyond_frame_sync_unchanged = -1;
+
+/// @brief Highest target time the vendor accepts, in milliseconds.
+///
+/// The frame start locks to this millisecond of every 100 ms window, so the value
+/// is one period short of a full window: 0 gives 100 ms, 200 ms, ..., and 50 gives
+/// 50 ms, 150 ms, ....
+constexpr int k_seyond_frame_sync_max_target_time = 99;
+
+/// @brief Highest frame-sync tolerance the vendor accepts, in milliseconds.
+constexpr double k_seyond_frame_sync_max_precision_ms = 3.0;
+
+/// @brief Sanity bound on a frame-sync lock angle, in degrees.
+///
+/// Not a published device limit: no model documents the travel of this angle. It
+/// only rejects values that cannot name a direction at all.
+constexpr double k_seyond_frame_sync_max_abs_angle = 180.0;
+
 /// @brief What one Seyond model's published documentation says it accepts.
 ///
 /// The control plane acknowledges settings the hardware never honours, so these
@@ -80,6 +102,7 @@ struct SeyondModelCapabilities
   double max_frame_rate;  ///< Highest explicit rate in Hz.
   bool dual_return;       ///< Whether the model reports a second return at all.
   bool ntp;               ///< Host and PTP/gPTP are universal; only FalconK also documents NTP.
+  bool frame_sync;        ///< Whether the vendor documents frame-start synchronization for it.
   /// Published ROI centre travel in degrees, or infinity where the model has an
   /// ROI but publishes no limit for it. Never a value this driver invented.
   double max_abs_horizontal_roi;
@@ -105,20 +128,27 @@ struct SeyondModelCapabilities
 /// so the feature exists throughout; FalconK is the only model whose travel is
 /// published, and no bound is guessed for the rest. No model's documentation
 /// describes GPS or file-backed time synchronization.
+///
+/// Frame synchronization is vendor correspondence rather than datasheet: Seyond's
+/// "Robin W and HD1 Frame Sync" test report of 2026-09-18 covers RobinW and
+/// HummingbirdD1, and Seyond confirmed and demonstrated RobinE1X in December 2026.
+/// FalconK is left out because no source describes it for that model, not because
+/// it is known to lack the feature.
 inline SeyondModelCapabilities seyond_model_capabilities(SeyondSensorModel model)
 {
   constexpr double unpublished = std::numeric_limits<double>::infinity();
+  // {min_frame_rate, max_frame_rate, dual_return, ntp, frame_sync, h_roi, v_roi}
   switch (model) {
     case SeyondSensorModel::FALCON_K:
-      return {10.0, 10.0, true, true, 20.0, 6.0};
+      return {10.0, 10.0, true, true, false, 20.0, 6.0};
     case SeyondSensorModel::ROBIN_W:
-      return {10.0, 20.0, true, false, unpublished, unpublished};
+      return {10.0, 20.0, true, false, true, unpublished, unpublished};
     case SeyondSensorModel::ROBIN_E1X:
-      return {10.0, 10.0, true, false, unpublished, unpublished};
+      return {10.0, 10.0, true, false, true, unpublished, unpublished};
     case SeyondSensorModel::HUMMINGBIRD_D1:
-      return {10.0, 10.0, false, false, unpublished, unpublished};
+      return {10.0, 10.0, false, false, true, unpublished, unpublished};
     default:
-      return {0.0, 0.0, false, false, 0.0, 0.0};
+      return {0.0, 0.0, false, false, false, 0.0, 0.0};
   }
 }
 
