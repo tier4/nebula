@@ -29,6 +29,7 @@
 #include <iomanip>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -94,6 +95,36 @@ std::vector<uint8_t> receive_before(
     deadline - std::chrono::steady_clock::now());
   if (remaining.count() <= 0) throw std::runtime_error("Sensor response deadline exceeded");
   return socket.receive(std::min(remaining, std::chrono::milliseconds(2000)));
+}
+
+/// @brief The TCP config section and keys one model reports frame sync under.
+///
+/// HummingbirdD1 answers under "frame_sync" using the same field names as the
+/// HTTP setter; RobinW and RobinE1X answer under "frame_sync_w" with their own.
+/// The section cannot be inferred from one model: Seyond confirmed on 2026-12-26
+/// that a RobinE1X rejects "get_i_config frame_sync" as an invalid command.
+/// Models absent here have no documented frame synchronization, so nothing is
+/// read or written for them.
+struct FrameSyncKeys
+{
+  const char * section;
+  const char * target_time;
+  const char * h_angle;
+  const char * v_angle;
+  const char * precision;
+};
+
+std::optional<FrameSyncKeys> frame_sync_keys(SeyondSensorModel model)
+{
+  switch (model) {
+    case SeyondSensorModel::HUMMINGBIRD_D1:
+      return FrameSyncKeys{"frame_sync", "target_time", "h_angle", "v_angle", "precision"};
+    case SeyondSensorModel::ROBIN_W:
+    case SeyondSensorModel::ROBIN_E1X:
+      return FrameSyncKeys{"frame_sync_w", "time_stamp", "hangle", "vangle", "precision"};
+    default:
+      return std::nullopt;
+  }
 }
 
 std::string format_double(double value)
@@ -509,6 +540,69 @@ Status SeyondHwInterface::set_frame_rate(double frame_rate)
   return send_raw_command("set_i_config motor galvo_framerate " + format_double(frame_rate));
 }
 
+Status SeyondHwInterface::set_attribute_unencoded(
+  const std::string & name, const std::string & value)
+{
+  // Percent-encoding a value is correct HTTP, but this firmware is known not to
+  // rely on decoding it: set_attribute already preserves the commas in list
+  // values "so older firmware need not URL-decode list syntax". The one
+  // frame-sync command Seyond demonstrated is literal JSON in the query string,
+  // so it is sent exactly as given. Anything that could end the request line
+  // early is refused rather than escaped, since escaping is the thing in doubt.
+  if (value.find_first_of(" \t\r\n#&") != std::string::npos) {
+    return Status::SENSOR_CONFIG_ERROR;
+  }
+  try {
+    const auto reply = control_client()->get(
+      "/command/?set_" + encode_query_component(name) + "=" + value, 500, k_max_http_response_bytes,
+      true);
+    return is_error_reply(reply) ? Status::SENSOR_CONFIG_ERROR : Status::OK;
+  } catch (const std::exception &) {
+    return Status::HTTP_CONNECTION_ERROR;
+  }
+}
+
+Status SeyondHwInterface::set_frame_sync(const SeyondFrameSyncConfiguration & frame_sync)
+{
+  // One HTTP command carries every field and names them the same way for every
+  // model, unlike the per-model TCP sections. Seyond recommended this path after
+  // writing the horizontal angle over TCP was shown to have no effect on a
+  // RobinE1X. "save" is what keeps the setting across a power cycle, which is
+  // the whole point for sensors whose clouds are combined.
+  nlohmann::json request;
+  request["target_time"] = frame_sync.target_time;
+  request["h_angle"] = frame_sync.h_angle;
+  request["v_angle"] = frame_sync.v_angle;
+  request["precision"] = frame_sync.precision;
+  request["save"] = 1;
+  return set_attribute_unencoded("target_sync", request.dump());
+}
+
+bool SeyondHwInterface::frame_sync_matches(
+  SeyondSensorModel model, const SeyondFrameSyncConfiguration & frame_sync)
+{
+  const auto keys = frame_sync_keys(model);
+  if (!keys) return false;
+  // One read of the whole section, which is the form the vendor documents, then
+  // every field is compared out of that single reply.
+  std::string reply;
+  if (send_raw_command(std::string("get_i_config ") + keys->section, &reply) != Status::OK) {
+    return false;
+  }
+  const auto matches = [&](const char * key, const std::string & desired) {
+    const auto reported = detail::parse_i_config_value(reply, keys->section, key);
+    return reported && detail::setting_matches(*reported, desired);
+  };
+  // A sensor with frame sync switched off reports the right angles and still is
+  // not synchronized, so "enable" is part of the comparison even though no
+  // verified command writes it on its own; a mismatch here simply rewrites.
+  return matches("enable", "1") &&
+         matches(keys->target_time, std::to_string(frame_sync.target_time)) &&
+         matches(keys->h_angle, format_double(frame_sync.h_angle)) &&
+         matches(keys->v_angle, format_double(frame_sync.v_angle)) &&
+         matches(keys->precision, format_double(frame_sync.precision));
+}
+
 Status SeyondHwInterface::set_time_sync(SeyondSyncMode sync_mode)
 {
   return send_raw_command(
@@ -641,6 +735,12 @@ Status SeyondHwInterface::apply_measurement_settings(const SeyondSensorConfigura
       "roi", format_double(config.horizontal_roi) + ',' + format_double(config.vertical_roi));
     if (status != Status::OK) return status;
   }
+  if (
+    config.frame_sync.target_time != k_seyond_frame_sync_unchanged &&
+    nlohmann::json(config.frame_sync) != nlohmann::json(sensor_config_.frame_sync)) {
+    status = set_frame_sync(config.frame_sync);
+    if (status != Status::OK) return status;
+  }
   std::lock_guard control_lock(control_mutex_);
   sensor_config_.return_mode = config.return_mode;
   sensor_config_.reflectance_mode = config.reflectance_mode;
@@ -648,6 +748,7 @@ Status SeyondHwInterface::apply_measurement_settings(const SeyondSensorConfigura
   sensor_config_.frame_rate = config.frame_rate;
   sensor_config_.horizontal_roi = config.horizontal_roi;
   sensor_config_.vertical_roi = config.vertical_roi;
+  sensor_config_.frame_sync = config.frame_sync;
   return status;
 }
 
@@ -742,6 +843,15 @@ Status SeyondHwInterface::setup_sensor(const SeyondSensorConfiguration & config)
     std::ostringstream roi_val;
     roi_val << format_double(config.horizontal_roi) << ',' << format_double(config.vertical_roi);
     status = ensure_attribute("roi", roi_val.str());
+    if (status != Status::OK) {
+      return status;
+    }
+  }
+
+  if (
+    config.frame_sync.target_time != k_seyond_frame_sync_unchanged &&
+    !frame_sync_matches(config.sensor_model, config.frame_sync)) {
+    status = set_frame_sync(config.frame_sync);
     if (status != Status::OK) {
       return status;
     }

@@ -197,6 +197,125 @@ SeyondSensorConfiguration configuration(SeyondSensorModel model = SeyondSensorMo
   return config;
 }
 
+TEST(SeyondTransport, FrameSyncIsWrittenPerModelAndOnlyWhenItDiffers)
+{
+  // HummingbirdD1 keeps frame sync in "frame_sync" and answers in INI; RobinE1X
+  // keeps it in "frame_sync_w" under different key names and answers in JSON.
+  // Both are the replies Seyond and the sensors produced in December 2026.
+  struct ModelCase
+  {
+    SeyondSensorModel model;
+    std::string section;
+    std::string matching_reply;
+  };
+  const std::vector<ModelCase> cases = {
+    {SeyondSensorModel::HUMMINGBIRD_D1, "frame_sync",
+     "[frame_sync]\nenable = 1\ntarget_time = 0\nh_angle = -60\nv_angle = 0\nprecision = 0.5\n\n"},
+    {SeyondSensorModel::ROBIN_E1X, "frame_sync_w",
+     R"({"response":{"enable":"1","time_stamp":"0","hangle":"-60.0","vangle":"0.0",)"
+     R"("precision":"0.5"},"status":"Success"})"
+     "\n\n"}};
+
+  for (const auto & model_case : cases) {
+    const std::string read_command = "get_i_config " + model_case.section;
+
+    // A sensor that does not have the setting yet must be written to, and the
+    // value must reach it as literal JSON rather than percent-encoded.
+    {
+      SensorServer http(true, [](const auto &) { return "OK"; });
+      SensorServer tcp(false, [&](const std::string & command) -> std::string {
+        if (command == "get_network")
+          return "IP = 127.0.0.1\nmask = 255.0.0.0\ngateway = 127.0.0.1\n\n";
+        if (command == read_command) return "[" + model_case.section + "]\nenable = 0\n\n";
+        return "OK\n\n";
+      });
+      auto config = configuration(model_case.model);
+      config.frame_sync.target_time = 0;
+      config.frame_sync.h_angle = -60.0;
+      config.frame_sync.v_angle = 0.0;
+      config.frame_sync.precision = 0.5;
+      SeyondHwInterface hw(config, {http.port(), tcp.port()});
+      ASSERT_EQ(hw.setup_sensor(config), Status::OK) << model_case.model;
+
+      const auto attributes = http.requests();
+      const auto written =
+        std::find_if(attributes.begin(), attributes.end(), [](const std::string & request) {
+          return request.find("set_target_sync") != std::string::npos;
+        });
+      ASSERT_NE(written, attributes.end()) << model_case.model;
+      // Seyond's own command is unescaped JSON in the query string.
+      EXPECT_EQ(
+        *written, R"(/command/?set_target_sync={"h_angle":-60.0,"precision":0.5,"save":1,)"
+                  R"("target_time":0,"v_angle":0.0})")
+        << model_case.model;
+      EXPECT_EQ(written->find('%'), std::string::npos) << *written;
+
+      // The section is read before anything is written, and only that section.
+      const auto commands = tcp.requests();
+      EXPECT_NE(std::find(commands.begin(), commands.end(), read_command), commands.end());
+      for (const auto & command : commands) {
+        if (command.find("frame_sync") == std::string::npos) continue;
+        EXPECT_EQ(command, read_command) << "unexpected frame-sync command";
+      }
+    }
+
+    // A sensor already reporting those values is left alone.
+    {
+      SensorServer http(true, [](const auto &) { return "OK"; });
+      SensorServer tcp(false, [&](const std::string & command) -> std::string {
+        if (command == "get_network")
+          return "IP = 127.0.0.1\nmask = 255.0.0.0\ngateway = 127.0.0.1\n\n";
+        if (command == read_command) return model_case.matching_reply;
+        return "OK\n\n";
+      });
+      auto config = configuration(model_case.model);
+      config.frame_sync.target_time = 0;
+      config.frame_sync.h_angle = -60.0;
+      config.frame_sync.v_angle = 0.0;
+      config.frame_sync.precision = 0.5;
+      SeyondHwInterface hw(config, {http.port(), tcp.port()});
+      ASSERT_EQ(hw.setup_sensor(config), Status::OK) << model_case.model;
+      for (const auto & request : http.requests()) {
+        EXPECT_EQ(request.find("set_target_sync"), std::string::npos) << request;
+      }
+    }
+  }
+
+  // Left unset, frame sync is persistent device state the driver must not touch.
+  {
+    SensorServer http(true, [](const auto &) { return "OK"; });
+    SensorServer tcp(false, [](const std::string & command) -> std::string {
+      if (command == "get_network")
+        return "IP = 127.0.0.1\nmask = 255.0.0.0\ngateway = 127.0.0.1\n\n";
+      return "OK\n\n";
+    });
+    auto config = configuration(SeyondSensorModel::HUMMINGBIRD_D1);
+    ASSERT_EQ(config.frame_sync.target_time, k_seyond_frame_sync_unchanged);
+    SeyondHwInterface hw(config, {http.port(), tcp.port()});
+    ASSERT_EQ(hw.setup_sensor(config), Status::OK);
+    for (const auto & request : http.requests()) {
+      EXPECT_EQ(request.find("target_sync"), std::string::npos) << request;
+    }
+    for (const auto & command : tcp.requests()) {
+      EXPECT_EQ(command.find("frame_sync"), std::string::npos) << command;
+    }
+  }
+
+  // No source describes frame sync for FalconK, so asking for it is refused
+  // before any command is sent rather than acknowledged and ignored.
+  {
+    SensorServer http(true, [](const auto &) { return "OK"; });
+    SensorServer tcp(false, [](const auto &) { return "OK\n\n"; });
+    auto config = configuration(SeyondSensorModel::FALCON_K);
+    config.frame_sync.target_time = 0;
+    SeyondHwInterface hw(config, {http.port(), tcp.port()});
+    EXPECT_EQ(hw.setup_sensor(config), Status::SENSOR_CONFIG_ERROR);
+    for (const auto & request : http.requests()) {
+      EXPECT_EQ(request.find("target_sync"), std::string::npos) << request;
+    }
+  }
+}
+
 TEST(SeyondTransport, SetupSendsOnlyTheModesEachModelPublishes)
 {
   SensorServer http(true, [](const auto &) { return "OK"; });

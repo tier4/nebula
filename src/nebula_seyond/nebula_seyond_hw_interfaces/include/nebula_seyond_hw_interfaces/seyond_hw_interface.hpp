@@ -105,6 +105,12 @@ private:
   Status ensure_network(const SeyondConnectionConfiguration & connection);
   Status set_time_sync(SeyondSyncMode sync_mode);
   Status set_frame_rate(double frame_rate);
+  /// Send a command whose value the firmware must receive exactly as written.
+  Status set_attribute_unencoded(const std::string & name, const std::string & value);
+  /// Write frame-start synchronization through the vendor's one HTTP command.
+  Status set_frame_sync(const SeyondFrameSyncConfiguration & frame_sync);
+  /// Whether the sensor already reports the frame synchronization being asked for.
+  bool frame_sync_matches(SeyondSensorModel model, const SeyondFrameSyncConfiguration & frame_sync);
   bool requires_direct_start_command() const;
   std::string build_udp_ports_ip_value(const SeyondConnectionConfiguration & config) const;
   Status download_binary_file(const std::string & command, std::vector<uint8_t> & output);
