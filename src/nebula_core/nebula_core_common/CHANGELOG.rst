@@ -2,6 +2,22 @@
 Changelog for package nebula_core_common
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+1.6.0 (2026-12-17)
+------------------
+* fix(nebula_core_common): bound char array conversion by the array size (`#590 <https://github.com/tier4/nebula/issues/590>`_)
+  The overload for fixed-size ``char`` arrays was never selected, so a field without a NUL
+  terminator, such as a Hesai inventory string, was read past its end.
+* fix(nebula_core): build on macOS (`#562 <https://github.com/tier4/nebula/issues/562>`_)
+  Uses the XSI ``strerror_r`` where glibc's GNU variant is not available and no longer relies on
+  ``SO_RXQ_OVFL`` and ``HOST_NAME_MAX``.
+* chore(nebula_hesai)!: remove Pandar128E3X support (`#539 <https://github.com/tier4/nebula/issues/539>`_)
+  Removes the untested Pandar128E3X sensor model, which had no parameter file, schema or calibration
+  file. ``SensorModel::HESAI_PANDAR128_E3X`` and the ``Pandar128E3X`` model string no longer exist.
+* feat(nebula_hesai): add AT128P support (`#522 <https://github.com/tier4/nebula/issues/522>`_)
+  Adds the Hesai AT128P (0.5 m to 260 m) as a subclass of the AT128 decoder, with the additional
+  ``First`` and ``FirstStrongest`` return modes.
+* Contributors: Autumn60, Dhruv Patel, Jeffrey Jones, Max Schmeller
+
 1.5.0 (2026-11-16)
 ------------------
 * build(nebula_core_decoders): use own thread safety annotations, drop rcpputils (`#544 <https://github.com/tier4/nebula/issues/544>`_)

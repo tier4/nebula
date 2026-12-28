@@ -17,8 +17,6 @@
 #ifndef NEBULA_CORE_ROS__DIAGNOSTICS__HYSTERESIS_STATE_MACHINE_HPP_
 #define NEBULA_CORE_ROS__DIAGNOSTICS__HYSTERESIS_STATE_MACHINE_HPP_
 
-#include <tracetools/utils.hpp>
-
 #include <diagnostic_msgs/msg/diagnostic_status.hpp>
 
 #include <string>
@@ -75,7 +73,7 @@ static inline StateHolder generate_state(const DiagnosticStatus_t & state)
   }
 }
 
-static std::string get_level_string(DiagnosticStatus_t level)
+inline std::string get_level_string(DiagnosticStatus_t level)
 {
   switch (level) {
     case diagnostic_msgs::msg::DiagnosticStatus::OK:

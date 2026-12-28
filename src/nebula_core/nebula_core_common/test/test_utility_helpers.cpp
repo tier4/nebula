@@ -22,7 +22,9 @@
 #include <gtest/gtest.h>
 
 #include <cerrno>
+#include <algorithm>
 #include <chrono>
+#include <iterator>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
@@ -179,6 +181,31 @@ TEST(UtilityHelpersTest, StringConversionsHandleStreamableTypesAndJson)
   const nlohmann::json array = {1, 2, 3};
   EXPECT_EQ(nebula::util::to_string(array), "[1,2,3]");
   EXPECT_EQ(nebula::util::format_timestamp(12U, 34U), "12.000000034");
+}
+
+TEST(StringConversions, CharArrayIsBoundedByItsOwnSize)
+{
+  // Wire-format structs hold fixed-size char arrays that the sensor may not NUL-terminate.
+  // The conversion must stop at the end of the field, not read on into the neighbouring one.
+  struct Fields
+  {
+    char first[4];
+    char second[4];
+  } fields{};
+  std::fill(std::begin(fields.first), std::end(fields.first), 'A');
+  std::fill(std::begin(fields.second), std::end(fields.second), 'B');
+
+  EXPECT_EQ(nebula::util::to_string(fields.first), "AAAA");
+  EXPECT_EQ(nebula::util::to_string(fields.second), "BBBB");
+}
+
+TEST(StringConversions, CharArrayStopsAtFirstNul)
+{
+  const char field[8] = {'a', 'b', 0, 'c', 'd', 'e', 'f', 'g'};
+  EXPECT_EQ(nebula::util::to_string(field), "ab");
+
+  const char empty[4] = {};
+  EXPECT_EQ(nebula::util::to_string(empty), "");
 }
 
 }  // namespace

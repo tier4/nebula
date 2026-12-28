@@ -2,6 +2,24 @@
 Changelog for package nebula_hesai_decoders
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+1.6.0 (2026-12-17)
+------------------
+* feat(nebula_py): optionally keep the points that the downsample mask drops (`#566 <https://github.com/tier4/nebula/issues/566>`_)
+  With ``filters_as_mask=True``, ``HesaiDecoder`` also outputs the points that the downsample mask
+  drops, and each result's ``keep_mask`` flags the points that the mask keeps.
+  ``make_downsample_mask_filter()`` builds the filter of a sensor model that is only known at
+  runtime.
+* refactor(nebula_hesai_decoders): share the checks of the decoder's settings (`#535 <https://github.com/tier4/nebula/issues/535>`_)
+  The checks of the decoder's settings move from the ROS wrapper into
+  ``validate_decoder_settings()``. Cut angles are now checked to be within 0 and 360 deg.
+* chore(nebula_hesai)!: remove Pandar128E3X support (`#539 <https://github.com/tier4/nebula/issues/539>`_)
+  Removes the untested Pandar128E3X sensor model, which had no parameter file, schema or calibration
+  file. ``SensorModel::HESAI_PANDAR128_E3X`` and the ``Pandar128E3X`` model string no longer exist.
+* feat(nebula_hesai): add AT128P support (`#522 <https://github.com/tier4/nebula/issues/522>`_)
+  Adds the Hesai AT128P (0.5 m to 260 m) as a subclass of the AT128 decoder, with the additional
+  ``First`` and ``FirstStrongest`` return modes.
+* Contributors: Autumn60, Max Schmeller
+
 1.5.0 (2026-11-16)
 ------------------
 * fix: build with the conda-forge toolchain (M_PIf, boost/format.hpp) (`#545 <https://github.com/tier4/nebula/issues/545>`_)

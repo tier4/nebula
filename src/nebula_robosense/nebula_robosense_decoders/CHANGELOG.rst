@@ -2,6 +2,9 @@
 Changelog for package nebula_robosense_decoders
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+1.6.0 (2026-12-17)
+------------------
+
 1.5.0 (2026-11-16)
 ------------------
 * refactor: name decoder and monitor loggers consistently across vendors (`#543 <https://github.com/tier4/nebula/issues/543>`_)

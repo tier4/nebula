@@ -39,6 +39,11 @@ using nlohmann::json;
 
 namespace
 {
+// TcpSocket::receive() allocates a buffer of the requested size on each call, so an unchecked
+// 32-bit length field could allocate up to 4 GiB. The largest response seen is the AT128
+// calibration at about 47 kB; the rest is a few kB.
+constexpr size_t g_ptc_max_payload_bytes = 1024 * 1024;
+
 uint8_t effective_sensor_ptp_profile(const HesaiSensorConfiguration & config)
 {
   auto desired_profile = static_cast<uint8_t>(config.ptp_profile);
@@ -155,11 +160,22 @@ HesaiHwInterface::ptc_cmd_result_t HesaiHwInterface::send_receive(
       return ptc_error_t{g_tcp_error_timeout, 0};
     }
 
+    if (
+      header_bytes[0] != g_ptc_command_header_high || header_bytes[1] != g_ptc_command_header_low) {
+      tcp_socket_.reset();
+      return ptc_error_t{g_tcp_error_invalid_header, 0};
+    }
+
     ptc_error_t error_code;
     error_code.ptc_error_code = header_bytes[3];
 
     size_t payload_len =
       (header_bytes[4] << 24) | (header_bytes[5] << 16) | (header_bytes[6] << 8) | header_bytes[7];
+
+    if (payload_len > g_ptc_max_payload_bytes) {
+      tcp_socket_.reset();
+      return ptc_error_t{g_tcp_error_payload_too_large, 0};
+    }
 
     if (header_bytes[2] != command_id) {
       error_code.error_flags |= g_tcp_error_unrelated_response;
@@ -1332,6 +1348,8 @@ std::string HesaiHwInterface::pretty_print_ptc_error(ptc_error_t error_code)
   if (error_code.error_flags & g_tcp_error_unexpected_payload) s += "Unexpected payload; ";
   if (error_code.error_flags & g_tcp_error_timeout) s += "Timeout; ";
   if (error_code.error_flags & g_tcp_error_incomplete_response) s += "Incomplete response; ";
+  if (error_code.error_flags & g_tcp_error_invalid_header) s += "Invalid header; ";
+  if (error_code.error_flags & g_tcp_error_payload_too_large) s += "Payload too large; ";
   if (error_code.ptc_error_code)
     s += "PTC Error Code: " + std::to_string(error_code.ptc_error_code);
   return s;

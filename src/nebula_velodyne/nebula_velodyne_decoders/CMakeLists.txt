@@ -16,16 +16,28 @@ target_include_directories(
   PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
          $<INSTALL_INTERFACE:include>)
 
-ament_target_dependencies(
+target_link_libraries(
   nebula_velodyne_decoders
   PUBLIC
-  angles
-  nebula_core_common
-  nebula_velodyne_common
-  nebula_core_decoders
-  velodyne_msgs)
+  angles::angles
+  nebula_core_common::nebula_core_common
+  nebula_velodyne_common::nebula_velodyne_common
+  nebula_core_decoders::nebula_core_decoders
+  ${velodyne_msgs_TARGETS})
 
 target_link_libraries(nebula_velodyne_decoders PUBLIC Boost::headers)
+
+if(BUILD_TESTING)
+  find_package(ament_lint_auto REQUIRED)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_lint_auto_find_test_dependencies()
+
+  ament_add_gtest(test_velodyne_elevation test/test_velodyne_elevation.cpp)
+  target_link_libraries(test_velodyne_elevation nebula_velodyne_decoders)
+  target_compile_definitions(
+    test_velodyne_elevation
+    PRIVATE CALIBRATION_DIR="${CMAKE_CURRENT_SOURCE_DIR}/calibration")
+endif()
 
 install(TARGETS nebula_velodyne_decoders EXPORT export_nebula_velodyne_decoders)
 install(DIRECTORY include/${PROJECT_NAME}/ DESTINATION include/${PROJECT_NAME})

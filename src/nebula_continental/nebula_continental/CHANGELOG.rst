@@ -2,6 +2,30 @@
 Changelog for package nebula_continental
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+1.6.0 (2026-12-17)
+------------------
+* fix(nebula_continental): keep the ARS548 probabilities in the point clouds (`#607 <https://github.com/tier4/nebula/issues/607>`_)
+  The ``uint8`` probability fields of the ARS548 detection and object point clouds were assigned
+  the normalized value, which truncated to 0 or 1. They now hold the sensor's raw 0 to 100 value.
+* fix: link message packages through their exported target lists (`#606 <https://github.com/tier4/nebula/issues/606>`_)
+  The aggregate ``<pkg>::<pkg>`` target of a message package only exists in recent rosidl_cmake
+  releases, so Nebula did not configure on Humble installations that predate them.
+* fix: replace ament_target_dependencies with target_link_libraries (`#585 <https://github.com/tier4/nebula/issues/585>`_)
+  ROS 2 Lyrical removed ``ament_target_dependencies``, so Nebula did not configure there.
+* fix(nebula_continental): support the message_filters API of Lyrical (`#569 <https://github.com/tier4/nebula/issues/569>`_)
+  On Lyrical, ``message_filters::Subscriber::subscribe()`` takes an ``rclcpp::QoS``, so the SRR520
+  hardware interface wrapper did not compile there.
+* fix: use std::filesystem instead of rcpputils::fs (`#570 <https://github.com/tier4/nebula/issues/570>`_)
+  ROS 2 Lyrical removed ``rcpputils::fs``, which the decoder tests and the offline extraction
+  examples used.
+* fix(nebula_continental): remap the relative diagnostics topic of the ARS548 node designs (`#567 <https://github.com/tier4/nebula/issues/567>`_)
+  The ARS548 node designs declared the global ``/diagnostics`` topic but published on the relative
+  ``diagnostics``. The generated launch file now remaps it.
+* fix(nebula): declare the ARS548 diagnostics publisher and describe callbacks in the node designs (`#560 <https://github.com/tier4/nebula/issues/560>`_)
+  The ARS548 node designs referred to a diagnostics publisher that was not declared. The node
+  designs move to format 0.4.1 and describe the callback structure.
+* Contributors: Jacob Lambert, Max Schmeller, Mete Fatih Cırıt, Taekjin LEE
+
 1.5.0 (2026-11-16)
 ------------------
 * refactor: name decoder and monitor loggers consistently across vendors (`#543 <https://github.com/tier4/nebula/issues/543>`_)

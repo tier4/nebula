@@ -22,8 +22,12 @@ target_link_libraries(
          nebula_continental_common::nebula_continental_common
          Boost::headers)
 
-ament_target_dependencies(nebula_continental_decoders PUBLIC continental_msgs
-                          diagnostic_msgs nebula_msgs)
+target_link_libraries(
+  nebula_continental_decoders
+  PUBLIC
+  ${continental_msgs_TARGETS}
+  ${diagnostic_msgs_TARGETS}
+  ${nebula_msgs_TARGETS})
 
 install(TARGETS nebula_continental_decoders
         EXPORT export_nebula_continental_decoders)

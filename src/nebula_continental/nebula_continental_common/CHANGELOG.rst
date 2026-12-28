@@ -2,6 +2,13 @@
 Changelog for package nebula_continental_common
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+1.6.0 (2026-12-17)
+------------------
+* fix(nebula_continental): keep the ARS548 probabilities in the point clouds (`#607 <https://github.com/tier4/nebula/issues/607>`_)
+  The ``uint8`` probability fields of the ARS548 detection and object point clouds were assigned
+  the normalized value, which truncated to 0 or 1. They now hold the sensor's raw 0 to 100 value.
+* Contributors: Jacob Lambert
+
 1.5.0 (2026-11-16)
 ------------------
 

@@ -100,6 +100,8 @@ const uint8_t g_tcp_error_unrelated_response = 1;
 const uint8_t g_tcp_error_unexpected_payload = 2;
 const uint8_t g_tcp_error_timeout = 4;
 const uint8_t g_tcp_error_incomplete_response = 8;
+const uint8_t g_tcp_error_invalid_header = 16;
+const uint8_t g_tcp_error_payload_too_large = 32;
 
 const uint16_t g_mtu_size = 1500;
 

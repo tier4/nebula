@@ -9,6 +9,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -50,8 +51,7 @@ protected:
 
   void TearDown() override
   {
-    // Neither info nor sensor stop methods exist, they just destroy the UDP socket unique_ptrs.
-    // They are closed when hw_interface_ is destroyed.
+    // Sockets a test leaves open are closed when hw_interface_ is destroyed.
   }
 
   void setup_mock_sender(uint16_t src_port, uint16_t dst_port)
@@ -144,6 +144,57 @@ TEST_F(TestRobosenseHwInterface, TestInfoPacketCallback)
 
   EXPECT_TRUE(callback_triggered);
   if (mock_fd_ != -1) close(mock_fd_);
+}
+
+TEST_F(TestRobosenseHwInterface, TestStopEndsCallbacks)
+{
+  EXPECT_EQ(hw_interface_->sensor_interface_start(), nebula::Status::OK);
+  EXPECT_EQ(hw_interface_->info_interface_start(), nebula::Status::OK);
+
+  std::atomic_int scan_callbacks{0};
+  std::atomic_int info_callbacks{0};
+  std::promise<void> first_scan;
+  std::promise<void> first_info;
+  hw_interface_->register_scan_callback([&](std::vector<uint8_t> &) {
+    if (scan_callbacks++ == 0) first_scan.set_value();
+  });
+  hw_interface_->register_info_callback([&](std::vector<uint8_t> &) {
+    if (info_callbacks++ == 0) first_info.set_value();
+  });
+
+  // Send to `port` until `delivered` is ready, so that packets are known to arrive before stop()
+  auto send_until_delivered = [this](uint16_t port, std::future<void> delivered) {
+    setup_mock_sender(port, port);
+    for (int i = 0; i < 100; ++i) {
+      send_mock_payload();
+      if (delivered.wait_for(10ms) == std::future_status::ready) break;
+    }
+    close(mock_fd_);
+    mock_fd_ = -1;
+    return delivered.wait_for(0ms) == std::future_status::ready;
+  };
+  ASSERT_TRUE(send_until_delivered(config_->data_port, first_scan.get_future()));
+  ASSERT_TRUE(send_until_delivered(config_->gnss_port, first_info.get_future()));
+  ASSERT_GT(scan_callbacks, 0);
+  ASSERT_GT(info_callbacks, 0);
+
+  EXPECT_EQ(hw_interface_->sensor_interface_stop(), nebula::Status::OK);
+  const int scan_callbacks_at_stop = scan_callbacks;
+  const int info_callbacks_at_stop = info_callbacks;
+
+  // After stop(), packets to either port must not reach the callbacks
+  for (const uint16_t port : {config_->data_port, config_->gnss_port}) {
+    setup_mock_sender(port, port);
+    for (int i = 0; i < 5; ++i) {
+      send_mock_payload();
+      std::this_thread::sleep_for(10ms);
+    }
+    close(mock_fd_);
+    mock_fd_ = -1;
+  }
+
+  EXPECT_EQ(scan_callbacks, scan_callbacks_at_stop);
+  EXPECT_EQ(info_callbacks, info_callbacks_at_stop);
 }
 
 int main(int argc, char * argv[])

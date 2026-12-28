@@ -31,9 +31,11 @@ from nebula_msgs.msg import NebulaPacket
 from nebula_msgs.msg import NebulaPackets
 from pandar_msgs.msg import PandarScan
 from rclpy.serialization import deserialize_message
-from rclpy.serialization import serialize_message
 from sensor_msgs.msg import PointCloud2
 
+from ._binding import MessageTypes
+from ._binding import apply_parameters
+from ._binding import parameter
 from . import _hesai_pybind as _ext
 from .outputs import DecodeResult
 from .outputs import Decoded
@@ -51,31 +53,15 @@ class DecodeError(enum.Enum):
     """A valid packet without point cloud data, e.g. an IMU or fault message."""
 
 
-_MESSAGE_TYPES = {
-    "pandar_msgs/msg/PandarScan": PandarScan,
-    "nebula_msgs/msg/NebulaPackets": NebulaPackets,
-    "nebula_msgs/msg/NebulaPacket": NebulaPacket,
-}
-"""The supported message types, by the type names that rosbags store."""
-
-_DECODE_FUNCTIONS = {
-    PandarScan: _ext.HesaiDecoder.decode_pandar_scan,
-    NebulaPackets: _ext.HesaiDecoder.decode_nebula_packets,
-    NebulaPacket: _ext.HesaiDecoder.decode_nebula_packet,
-}
+_MESSAGE_TYPES = MessageTypes(
+    {
+        "pandar_msgs/msg/PandarScan": (PandarScan, _ext.HesaiDecoder.decode_pandar_scan),
+        "nebula_msgs/msg/NebulaPackets": (NebulaPackets, _ext.HesaiDecoder.decode_nebula_packets),
+        "nebula_msgs/msg/NebulaPacket": (NebulaPacket, _ext.HesaiDecoder.decode_nebula_packet),
+    }
+)
 
 _MessageType = Union[str, Type[PandarScan], Type[NebulaPackets], Type[NebulaPacket]]
-
-
-def _decode_function(message_type: _MessageType):
-    try:
-        return _DECODE_FUNCTIONS[_MESSAGE_TYPES.get(message_type, message_type)]
-    except (KeyError, TypeError):
-        raise TypeError(
-            "message_type has to be one of "
-            f"{', '.join(_MESSAGE_TYPES)} or their classes, got {message_type!r}"
-        ) from None
-
 
 _DECODER_SETTINGS = (
     "frame_id",
@@ -90,21 +76,9 @@ _DECODER_SETTINGS = (
 )
 
 
-def _parameter(parameters: Dict[str, Any], key: str) -> Any:
-    try:
-        return parameters[key]
-    except KeyError:
-        raise ValueError(f"Missing parameter: {key}") from None
-
-
 def _sensor_configuration(parameters: Dict[str, Any]) -> "_ext.HesaiSensorConfiguration":
     config = _ext.HesaiSensorConfiguration()
-    for key in _DECODER_SETTINGS:
-        value = _parameter(parameters, key)
-        try:
-            setattr(config, key, value)
-        except TypeError as e:
-            raise ValueError(f"Invalid value for parameter {key}: {value!r}") from e
+    apply_parameters(config, parameters, _DECODER_SETTINGS)
 
     mask = parameters.get("point_filters", {}).get("downsample_mask", {})
     config.downsample_mask_path = mask.get("path") or None
@@ -135,7 +109,7 @@ class HesaiDecoder:
             ValueError: If a parameter is missing, or has the wrong type or an invalid value.
         """
         config = _sensor_configuration(parameters)
-        calibration_file = _parameter(parameters, _ext.calibration_parameter_name(config))
+        calibration_file = parameter(parameters, _ext.calibration_parameter_name(config))
         self._impl = _ext.HesaiDecoder(config, calibration_file, filters_as_mask)
 
     def decode(
@@ -171,21 +145,7 @@ class HesaiDecoder:
                 batch is decoded in that case. Call :meth:`reset` before feeding data from an
                 earlier time.
         """
-        if isinstance(packets, bytes):
-            if message_type is None:
-                raise TypeError("message_type is required for a serialized message")
-            decode_function = _decode_function(message_type)
-        elif type(packets) in _DECODE_FUNCTIONS:
-            if message_type is not None:
-                raise TypeError("message_type is only for serialized messages")
-            decode_function = _DECODE_FUNCTIONS[type(packets)]
-            packets = serialize_message(packets)
-        else:
-            raise TypeError(
-                "expected a serialized message (bytes), or a PandarScan, NebulaPackets or "
-                f"NebulaPacket object, got {type(packets).__name__}"
-            )
-
+        decode_function, packets = _MESSAGE_TYPES.resolve(packets, message_type)
         results, errors = decode_function(self._impl, packets)
         return Decoded(
             results=tuple(

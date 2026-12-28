@@ -92,6 +92,17 @@ Status RobosenseHwInterface::info_interface_start()
   return Status::OK;
 }
 
+Status RobosenseHwInterface::sensor_interface_stop()
+{
+  if (cloud_udp_socket_) {
+    cloud_udp_socket_->unsubscribe();
+  }
+  if (info_udp_socket_) {
+    info_udp_socket_->unsubscribe();
+  }
+  return Status::OK;
+}
+
 Status RobosenseHwInterface::set_sensor_configuration(
   std::shared_ptr<const RobosenseSensorConfiguration> sensor_configuration)
 {

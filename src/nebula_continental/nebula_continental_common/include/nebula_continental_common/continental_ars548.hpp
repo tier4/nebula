@@ -365,9 +365,9 @@ const FieldInfo rcs_info{-128.f, 127.f, 1.f};
 const FieldInfo measurement_id_info{0.f, 65535.f, 1.f};
 const FieldInfo positive_predictive_value_info{0.f, 100.f, 1.f};
 const FieldInfo classification_info{0.f, 255.f, 1.f};
-const FieldInfo multi_target_probability_info{0.f, 1.f, 0.01f};
+const FieldInfo multi_target_probability_info{0.f, 100.f, 1.f};
 const FieldInfo object_id_info{0.f, 65535.f, 1.f};
-const FieldInfo ambiguity_flag_info{0.f, 1.f, 0.01f};
+const FieldInfo ambiguity_flag_info{0.f, 100.f, 1.f};
 
 // Object field infos
 const FieldInfo age_info{0.f, 65535.f, 1.f};

@@ -113,16 +113,16 @@ bool ContinentalARS548Decoder::process_packet(
       return send_and_return(false);
     }
 
-    parse_detections_list_packet(*packet_msg);
+    return send_and_return(parse_detections_list_packet(*packet_msg));
   } else if (header.method_id.value() == object_list_method_id) {
     if (
       data.size() == object_list_udp_payload_common &&
       header.length.value() == object_list_pdu_length_common) {
-      parse_objects_list_packet(*packet_msg, max_objects_common);
+      return send_and_return(parse_objects_list_packet(*packet_msg, max_objects_common));
     } else if (
       data.size() == object_list_udp_payload_fw40 &&
       header.length.value() == object_list_pdu_length_fw40) {
-      parse_objects_list_packet(*packet_msg, max_objects_fw40);
+      return send_and_return(parse_objects_list_packet(*packet_msg, max_objects_fw40));
     } else {
       return send_and_return(false);
     }
@@ -133,7 +133,7 @@ bool ContinentalARS548Decoder::process_packet(
       return send_and_return(false);
     }
 
-    parse_sensor_status_packet(*packet_msg);
+    return send_and_return(parse_sensor_status_packet(*packet_msg));
   }
 
   return send_and_return(true);
@@ -180,6 +180,9 @@ bool ContinentalARS548Decoder::parse_detections_list_packet(
   msg.alignment_status = detection_list.alignment_status;
 
   const uint32_t number_of_detections = detection_list.number_of_detections.value();
+  if (number_of_detections > static_cast<uint32_t>(max_detections)) {
+    return false;
+  }
   msg.detections.resize(number_of_detections);
 
   // Estimate dropped detections only when the radar is synchronized
@@ -208,7 +211,6 @@ bool ContinentalARS548Decoder::parse_detections_list_packet(
   assert(msg.origin_yaw >= -M_PI && msg.origin_yaw <= M_PI);
   assert(msg.ambiguity_free_velocity_min >= -100.f && msg.ambiguity_free_velocity_min <= 100.f);
   assert(msg.ambiguity_free_velocity_max >= -100.f && msg.ambiguity_free_velocity_max <= 100.f);
-  assert(number_of_detections <= 800);
   assert(msg.alignment_azimuth_correction >= -M_PI && msg.alignment_azimuth_correction <= M_PI);
   assert(msg.alignment_elevation_correction >= -M_PI && msg.alignment_elevation_correction <= M_PI);
 
@@ -323,6 +325,9 @@ bool ContinentalARS548Decoder::parse_objects_list_packet(
   assert(msg.stamp_sync_status >= 1 && msg.stamp_sync_status <= 3);
 
   const uint8_t number_of_objects = object_list.number_of_objects;
+  if (number_of_objects > max_objects) {
+    return false;
+  }
 
   msg.objects.resize(number_of_objects);
 

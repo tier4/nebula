@@ -2,6 +2,18 @@
 Changelog for package nebula_continental_decoders
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+1.6.0 (2026-12-17)
+------------------
+* fix(nebula_continental): keep the ARS548 probabilities in the point clouds (`#607 <https://github.com/tier4/nebula/issues/607>`_)
+  The ``uint8`` probability fields of the ARS548 detection and object point clouds were assigned
+  the normalized value, which truncated to 0 or 1. They now hold the sensor's raw 0 to 100 value.
+* fix: link message packages through their exported target lists (`#606 <https://github.com/tier4/nebula/issues/606>`_)
+  The aggregate ``<pkg>::<pkg>`` target of a message package only exists in recent rosidl_cmake
+  releases, so Nebula did not configure on Humble installations that predate them.
+* fix: replace ament_target_dependencies with target_link_libraries (`#585 <https://github.com/tier4/nebula/issues/585>`_)
+  ROS 2 Lyrical removed ``ament_target_dependencies``, so Nebula did not configure there.
+* Contributors: Jacob Lambert, Max Schmeller
+
 1.5.0 (2026-11-16)
 ------------------
 * refactor(nebula_continental): inject a logger into the SRR520 decoder (`#534 <https://github.com/tier4/nebula/issues/534>`_)

@@ -576,7 +576,7 @@ struct HesaiConfigBase
     j["dest_gps_udp_port"] = get().dest_gps_udp_port.value();
     j["spin_rate"] = std::to_string(get().spin_rate.value()) + " RPM";
     j["sync"] = get().sync;
-    j["sync_angle"] = std::to_string(get().sync * 0.01) + " deg";
+    j["sync_angle"] = std::to_string(get().sync_angle.value() * 0.01) + " deg";
     j["start_angle"] = get().start_angle.value();
     j["stop_angle"] = get().stop_angle.value();
     j["clock_source"] = get().clock_source;
