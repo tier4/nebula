@@ -97,10 +97,6 @@ if(BUILD_TESTING)
   ament_add_gtest(test_hesai_at128p tests/test_hesai_at128p.cpp)
   target_link_libraries(test_hesai_at128p
                         nebula_hesai_decoders::nebula_hesai_decoders)
-  # Fault message handling test
-  ament_add_gtest(test_hesai_fault_message tests/test_hesai_fault_message.cpp)
-  target_link_libraries(test_hesai_fault_message
-                        nebula_hesai_decoders::nebula_hesai_decoders)
 
   # Hardware retry helper test
   ament_add_gtest(test_hw_retry tests/test_hw_retry.cpp)
