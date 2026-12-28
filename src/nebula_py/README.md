@@ -75,3 +75,34 @@ for data in messages:  # serialized messages, e.g. read with rosbag2_py
 - Object lists are not output.
 - `decoder.sensor_status` is the firmware version and the time sync status that the last sensor
   status packet reported. It is `None` before the first one.
+
+## Seyond
+
+`SeyondDecoder` supports FalconK, RobinW, RobinE1X, and HummingbirdD1 using the same
+native decoder as the ROS wrapper. Pass the shipped YAML through `load_parameters`
+or supply a plain parameter dictionary. Network settings do not open connections;
+compact packet formats require a local model-matching `calibration_file`, so RobinE1X and
+HummingbirdD1, which stream only compact packets, always need one.
+
+```python
+from nebula_py import SeyondDecoder, load_parameters
+
+decoder = SeyondDecoder(load_parameters("RobinW.param.yaml"))
+decoded = decoder.decode(message)  # NebulaPacket or NebulaPackets
+for result in decoded:
+    cloud = result.pointcloud
+```
+
+CDR input requires `message_type="nebula_msgs/msg/NebulaPackets"` (or the single
+packet type). Valid, nondecreasing receive timestamps are checked before processing
+a batch. Decode/conversion failures can still partially advance state: call `reset()`
+before retrying or replaying older data. Incomplete final frames are not flushed.
+`lost_packets` is `None`; point filters, software range/FoV filters, and keep masks
+are not supported by this adapter. Unsupported filter parameters are rejected.
+`errors` counts corrupt packets as `PACKET_PARSE_FAILED`, intact packets without point
+cloud data of the configured model as `PACKET_IGNORED`, and compact packets that the
+calibration cannot project as `DRIVER_NOT_OK`.
+
+No ROS node/context is created, but ROS serialization and message packages remain
+dependencies. See [Seyond offline decoding](../../docs/offline_decoding.md) for contracts
+and [Seyond LiDARs](../../docs/seyond_lidars.md) for device validation limits.

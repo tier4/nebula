@@ -69,20 +69,28 @@ py::bytes serialize(const MsgT & msg)
   return py::bytes(reinterpret_cast<const char *>(rcl_msg.buffer), rcl_msg.buffer_length);
 }
 
-/// Forwards to Python's `logging`. Only used while the GIL is held, i.e. from within calls from
-/// Python.
+/// Forwards to Python's `logging`. Acquires the GIL itself, so that decoders which log from a
+/// native worker thread, or after releasing the GIL, do not crash the interpreter.
 class PythonLogger final : public nebula::drivers::loggers::Logger
 {
 public:
-  explicit PythonLogger(std::string name)
-  : name_(std::move(name)), logger_(py::module_::import("logging").attr("getLogger")(name_))
+  explicit PythonLogger(std::string name) : name_(std::move(name))
   {
+    py::gil_scoped_acquire gil;
+    logger_ = py::module_::import("logging").attr("getLogger")(name_);
   }
 
-  void debug(const std::string & message) override { logger_.attr("debug")(message); }
-  void info(const std::string & message) override { logger_.attr("info")(message); }
-  void warn(const std::string & message) override { logger_.attr("warning")(message); }
-  void error(const std::string & message) override { logger_.attr("error")(message); }
+  /// Dropping the last reference to a Python object is itself a call into Python.
+  ~PythonLogger() override
+  {
+    py::gil_scoped_acquire gil;
+    logger_ = py::object{};
+  }
+
+  void debug(const std::string & message) override { log("debug", message); }
+  void info(const std::string & message) override { log("info", message); }
+  void warn(const std::string & message) override { log("warning", message); }
+  void error(const std::string & message) override { log("error", message); }
 
   std::shared_ptr<Logger> child(const std::string & name) override
   {
@@ -90,6 +98,12 @@ public:
   }
 
 private:
+  void log(const char * level, const std::string & message)
+  {
+    py::gil_scoped_acquire gil;
+    logger_.attr(level)(message);
+  }
+
   std::string name_;
   py::object logger_;
 };

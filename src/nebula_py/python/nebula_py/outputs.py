@@ -15,6 +15,7 @@
 """Outputs that the decoders of all vendors have in common."""
 
 from dataclasses import dataclass
+import enum
 from typing import Generic
 from typing import Iterator
 from typing import Mapping
@@ -25,9 +26,19 @@ from typing import TypeVar
 import numpy as np
 from sensor_msgs.msg import PointCloud2
 
-__all__ = ["DecodeResult", "Decoded"]
+__all__ = ["DecodeError", "DecodeResult", "Decoded"]
 
 ErrorT = TypeVar("ErrorT")
+
+
+class DecodeError(enum.Enum):
+    """Why a packet did not contribute to a scan."""
+
+    PACKET_PARSE_FAILED = 0
+    DRIVER_NOT_OK = 1
+    INVALID_PACKET_SIZE = 2
+    PACKET_IGNORED = 3
+    """A valid packet without point cloud data, e.g. an IMU or fault message."""
 
 
 @dataclass(frozen=True, eq=False)

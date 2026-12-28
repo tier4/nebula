@@ -10,6 +10,7 @@
 | `SeyondHwInterfaceWrapper` | Startup configuration and calibration retrieval                            | A shared hardware interface and calibration             |
 | `SeyondHwMonitorWrapper`   | Poll control state and expose diagnostic snapshots                         | Poll thread, publish timer and mutex-protected snapshot |
 | `SeyondRosWrapper`         | Compose the above and adapt packets/clouds to ROS                          | Decoder, publishers, packet batch and diagnostics       |
+| `nebula_py.SeyondDecoder`  | Node-free Python/CDR adaptation                                            | A private native decoder per Python instance            |
 
 The common/decoder libraries do not depend on ROS. Packet decoding remains in the
 native library; ROS and Python do not maintain separate projection algorithms.
@@ -54,6 +55,8 @@ Live UDP -> receiver callback -----+
                                   +-> SeyondDecoder -> frame callback -> ROS outputs
 Recorded ROS packets -> callback -+
 
+Python message/CDR -> adapter -> separate SeyondDecoder instance -> DecodeResult
+
 Control thread -> HTTP/TCP -> device
 Monitor thread -> control requests -> diagnostic snapshot
 Publish timer -> diagnostic snapshot -> ROS diagnostics
@@ -63,6 +66,7 @@ Live ingress and replay subscriptions are mutually exclusive. A native decoder i
 single-writer: serialize `unpack()` and never reenter it from an output callback.
 The default ROS replay callback group serializes ingress; live reception has one
 receiver thread. Atomic decoder telemetry is the cross-thread diagnostic interface.
+Python keeps the GIL during decoding; the shared Python logger acquires it explicitly.
 Decoder/conversion exceptions can advance state; offline callers must reset before
 retrying. The decoder is not an internally synchronized general-purpose shared object.
 
