@@ -49,7 +49,7 @@ struct SeyondConnectionConfiguration
   uint16_t udp_port{8010};
   uint16_t udp_message_port{8010};
   uint16_t udp_status_port{8010};
-  uint16_t udp_source_port{0};  ///< Optional multicast sender filter; zero accepts any source port.
+  uint16_t udp_source_port{0};  ///< Optional sender port filter; zero accepts any source port.
   std::string multicast_ip{};
 };
 
