@@ -418,7 +418,12 @@ def test_model_limits_match_the_driver_capabilities():
         return math.inf if text == "unpublished" else float(text)
 
     for model, limits in cli.MODEL_LIMITS.items():
-        low, high, dual_return, ntp, horizontal, vertical = returned[enumerators[model]].split(",")
+        # frame_sync has no counterpart in MODEL_LIMITS, because the CLI has no
+        # frame-sync option to constrain. It is unpacked rather than skipped so that
+        # reordering seyond_model_capabilities() still fails here.
+        low, high, dual_return, ntp, _frame_sync, horizontal, vertical = returned[
+            enumerators[model]
+        ].split(",")
         assert (number(low), number(high)) == limits["rate"], model
         assert (dual_return.strip() == "true") == limits["dual_return"], model
         assert (ntp.strip() == "true") == ("NTP" in limits["sync"]), model
