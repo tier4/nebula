@@ -473,6 +473,8 @@ SeyondPacketDecodeResult SeyondDecoder::unpack(
   ++telemetry_.packets;
   telemetry_.timestamp_sync_type = common->timestamp_sync_type;
   telemetry_.lidar_status = common->lidar_status;
+  telemetry_.frame_sync_locked =
+    reinterpret_cast<const SeyondFalconDataPacket *>(packet_data.data())->frame_sync_locked != 0;
   // New firmware has a global modulo-65536 sub_seq. Zero-only legacy firmware
   // cannot supply a gap estimate. Reordering/reset can affect this estimate.
   const auto sequence =

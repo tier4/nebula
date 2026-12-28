@@ -56,6 +56,10 @@ public:
     std::atomic<uint64_t> discarded_scans{0};
     std::atomic<uint8_t> timestamp_sync_type{0};
     std::atomic<uint8_t> lidar_status{0};
+    /// The sensor's own statement that its frame-start loop has locked. It is
+    /// independent of PTP: a free-running sensor can lock, and a PTP-locked one
+    /// need not. Only meaningful once frame synchronization has been configured.
+    std::atomic<bool> frame_sync_locked{false};
   };
   const Telemetry & telemetry() const { return telemetry_; }
   using pointcloud_callback_t = std::function<void(NebulaPointCloudPtr, uint64_t)>;

@@ -33,7 +33,8 @@ namespace nebula::drivers
 namespace
 {
 template <typename Packet, typename Block>
-std::vector<uint8_t> make_packet(uint8_t type, uint8_t mode, const Block & block)
+std::vector<uint8_t> make_packet(
+  uint8_t type, uint8_t mode, const Block & block, bool frame_sync_locked = false)
 {
   Packet packet{};
   packet.common.magic_number = 0x176a;
@@ -47,6 +48,7 @@ std::vector<uint8_t> make_packet(uint8_t type, uint8_t mode, const Block & block
   packet.multi_return_mode = mode;
   packet.is_first_sub_frame = true;
   packet.is_last_sub_frame = true;
+  packet.frame_sync_locked = frame_sync_locked;
   std::vector<uint8_t> data(packet.common.size);
   std::memcpy(data.data(), &packet, sizeof(packet));
   std::memcpy(data.data() + sizeof(packet), &block, sizeof(block));
@@ -79,6 +81,38 @@ TEST(SeyondDecoder, EnhancedSingleAndBothDualModes)
       EXPECT_EQ(cloud->size(), 2U);
     }
   }
+}
+
+TEST(SeyondDecoder, FrameSyncLockedIsReportedFromTheFlagTheSensorSets)
+{
+  // Seyond places this flag at bit 10 of the 16-bit flags word that begins at
+  // offset 48 of the data packet header. Pin the layout as well as the plumbing,
+  // because a field added above it would move the bit without failing to compile.
+  SeyondEnBlock block{};
+  block.points[0].radius = 400;
+  const auto unlocked = make_packet<SeyondDataPacket>(7, 1, block, false);
+  const auto locked = make_packet<SeyondDataPacket>(7, 1, block, true);
+  ASSERT_GT(unlocked.size(), 50U);
+  uint16_t flags_unlocked = 0;
+  uint16_t flags_locked = 0;
+  std::memcpy(&flags_unlocked, unlocked.data() + 48, sizeof(flags_unlocked));
+  std::memcpy(&flags_locked, locked.data() + 48, sizeof(flags_locked));
+  EXPECT_EQ(static_cast<uint16_t>(flags_locked ^ flags_unlocked), uint16_t{1} << 10);
+
+  SeyondSensorConfiguration config{};
+  config.sensor_model = SeyondSensorModel::ROBIN_W;
+  SeyondDecoder decoder(config, [](auto, auto) {});
+
+  // It defaults to false rather than to an optimistic true before any packet.
+  EXPECT_FALSE(decoder.telemetry().frame_sync_locked.load());
+  decoder.unpack(unlocked);
+  EXPECT_FALSE(decoder.telemetry().frame_sync_locked.load());
+  decoder.unpack(locked);
+  EXPECT_TRUE(decoder.telemetry().frame_sync_locked.load());
+  // It tracks the sensor rather than latching, so a sensor that loses the lock
+  // stops claiming it.
+  decoder.unpack(unlocked);
+  EXPECT_FALSE(decoder.telemetry().frame_sync_locked.load());
 }
 
 TEST(SeyondDecoder, RobinE1XDoesNotGuessAtSpherePackets)
