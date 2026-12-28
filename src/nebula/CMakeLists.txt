@@ -5,7 +5,10 @@ set(ignoreMe "${CMAKE_EXPORT_COMPILE_COMMANDS}")
 find_package(ament_cmake REQUIRED)
 
 if(BUILD_TESTING)
+  find_package(ament_cmake_pytest REQUIRED)
   find_package(ros_testing REQUIRED)
+
+  ament_add_pytest_test(test_seyond_configuration test/test_seyond_configuration.py)
 
   # Smoke tests for all sensor models
   foreach(

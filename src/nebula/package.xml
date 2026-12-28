@@ -18,6 +18,9 @@
   <depend>nebula_seyond</depend>
   <depend>nebula_velodyne</depend>
 
+  <test_depend>ament_cmake_pytest</test_depend>
+  <test_depend>python3-jsonschema</test_depend>
+  <test_depend>python3-yaml</test_depend>
   <test_depend>ros_testing</test_depend>
 
   <export>

@@ -39,6 +39,19 @@ The `sensor_model` parameter below decides which sensor driver is launched.
 | Bpearl | Bpearl         | Bpearl.param.yaml  | ⚠️          |
 | Helios | Helios         | Helios.param.yaml  | ⚠️          |
 
+## Seyond LiDARs
+
+| Model         | `sensor_model` | Configuration file       | Test status |
+| ------------- | -------------- | ------------------------ | ----------- |
+| FalconK       | FalconK        | FalconK.param.yaml       | ⚠️          |
+| RobinW        | RobinW         | RobinW.param.yaml        | ⚠️          |
+| RobinE1X      | RobinE1X       | RobinE1X.param.yaml      | ⚠️          |
+| HummingbirdD1 | HummingbirdD1  | HummingbirdD1.param.yaml | ⚠️          |
+
+Decoding is checked against the vendor SDK's point conversion for every model;
+live device, firmware, and PTP acceptance remain outstanding. See
+[Seyond LiDARs](seyond_lidars.md) for feature coverage and limitations.
+
 ## Continental radars
 
 | Model  | `sensor_model` | Configuration file | Test status |
