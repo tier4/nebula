@@ -30,6 +30,12 @@ if(BUILD_TESTING)
   target_link_libraries(test_hesai_decoder_settings
                         nebula_hesai_decoders)
 
+  ament_add_gtest(test_hesai_fault_message tests/test_hesai_fault_message.cpp)
+  target_link_libraries(test_hesai_fault_message nebula_hesai_decoders)
+  target_compile_definitions(
+    test_hesai_fault_message
+    PRIVATE _SRC_CALIBRATION_DIR_PATH="${CMAKE_CURRENT_SOURCE_DIR}/calibration/")
+
   ament_add_gtest(test_point_filters tests/test_point_filters.cpp)
   target_link_libraries(test_point_filters nebula_hesai_decoders)
 endif()
