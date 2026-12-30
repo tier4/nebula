@@ -4,6 +4,7 @@
 
 #include "nebula_robosense_decoders/decoders/bpearl_v3.hpp"
 #include "nebula_robosense_decoders/decoders/bpearl_v4.hpp"
+#include "nebula_robosense_decoders/decoders/fairy.hpp"
 #include "nebula_robosense_decoders/decoders/helios.hpp"
 #include "nebula_robosense_decoders/decoders/robosense_info_decoder.hpp"
 
@@ -33,6 +34,9 @@ RobosenseInfoDriver::RobosenseInfoDriver(
       break;
     case SensorModel::ROBOSENSE_HELIOS:
       info_decoder_.reset(new RobosenseInfoDecoder<Helios>(logger));
+      break;
+    case SensorModel::ROBOSENSE_FAIRY:
+      info_decoder_.reset(new RobosenseInfoDecoder<Fairy>(logger));
       break;
 
     default:

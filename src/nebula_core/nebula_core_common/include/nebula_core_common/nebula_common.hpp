@@ -202,6 +202,7 @@ enum class SensorModel : uint8_t {
   ROBOSENSE_HELIOS,
   ROBOSENSE_BPEARL_V3,
   ROBOSENSE_BPEARL_V4,
+  ROBOSENSE_FAIRY,
   CONTINENTAL_ARS548,
   CONTINENTAL_SRR520
 };
@@ -283,6 +284,9 @@ inline std::ostream & operator<<(std::ostream & os, nebula::drivers::SensorModel
       break;
     case SensorModel::ROBOSENSE_BPEARL_V4:
       os << "BPEARL V4.0";
+      break;
+    case SensorModel::ROBOSENSE_FAIRY:
+      os << "FAIRY";
       break;
     case SensorModel::CONTINENTAL_ARS548:
       os << "ARS548";
@@ -422,6 +426,7 @@ inline SensorModel sensor_model_from_string(const std::string & sensor_model)
   if (sensor_model == "Bpearl" || sensor_model == "Bpearl_V4")
     return SensorModel::ROBOSENSE_BPEARL_V4;
   if (sensor_model == "Bpearl_V3") return SensorModel::ROBOSENSE_BPEARL_V3;
+  if (sensor_model == "Fairy") return SensorModel::ROBOSENSE_FAIRY;
   // Continental
   if (sensor_model == "ARS548") return SensorModel::CONTINENTAL_ARS548;
   if (sensor_model == "SRR520") return SensorModel::CONTINENTAL_SRR520;
@@ -474,6 +479,8 @@ inline std::string sensor_model_to_string(const SensorModel & sensor_model)
       return "Bpearl_V3";
     case SensorModel::ROBOSENSE_BPEARL_V4:
       return "Bpearl_V4";
+    case SensorModel::ROBOSENSE_FAIRY:
+      return "Fairy";
     // Continental
     case SensorModel::CONTINENTAL_ARS548:
       return "ARS548";
