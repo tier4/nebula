@@ -280,7 +280,7 @@ PacketDecodeStatus Vlp16Decoder::unpack(const std::vector<uint8_t> & packet, dou
                       const uint8_t other_intensity = block % 2
                                                         ? raw->blocks[block - 1].data[k + 2]
                                                         : raw->blocks[block + 1].data[k + 2];
-                      bool first = current_return.uint > other_return.uint;
+                      bool first = current_return.uint < other_return.uint;  // the closer echo
                       bool strongest = intensity > other_intensity;
                       if (other_intensity == intensity) {
                         strongest = !first;
