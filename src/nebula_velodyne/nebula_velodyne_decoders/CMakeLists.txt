@@ -37,6 +37,12 @@ if(BUILD_TESTING)
   target_compile_definitions(
     test_velodyne_elevation
     PRIVATE CALIBRATION_DIR="${CMAKE_CURRENT_SOURCE_DIR}/calibration")
+
+  ament_add_gtest(test_velodyne_return_type test/test_velodyne_return_type.cpp)
+  target_link_libraries(test_velodyne_return_type nebula_velodyne_decoders)
+  target_compile_definitions(
+    test_velodyne_return_type
+    PRIVATE CALIBRATION_DIR="${CMAKE_CURRENT_SOURCE_DIR}/calibration")
 endif()
 
 install(TARGETS nebula_velodyne_decoders EXPORT export_nebula_velodyne_decoders)
